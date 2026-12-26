@@ -2,7 +2,7 @@
 
 from .audio import play_audio, probe_audio_duration, record_audio, transcribe_audio, validate_voice_audio
 from .device import AndroidDevice, resolve_serial
-from .dm import dm_image, dm_list, dm_read, dm_sticker, dm_text, dm_voice, notify_list, open_chat
+from .dm import dm_image, dm_list, dm_listen, dm_read, dm_sticker, dm_text, dm_voice, notify_list, open_chat
 from .doctor import run_doctor
 from .explore import parse_profile_info, parse_search_results, search_douyin, view_profile
 from .feed import (
@@ -72,6 +72,7 @@ __all__ = [
     "comments_read",
     "dm_image",
     "dm_list",
+    "dm_listen",
     "dm_read",
     "dm_sticker",
     "dm_text",

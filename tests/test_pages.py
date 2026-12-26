@@ -268,7 +268,12 @@ class DeviceWrapperTests(unittest.TestCase):
         audio = dev.audio_route_info()
         self.assertTrue(audio["wired_headset"])
         self.assertFalse(audio["wired_headphone"])
+        self.assertFalse(audio["music_muted"])
         self.assertEqual(audio["headset_music_volume"], 10)
+
+        # Muted STREAM_MUSIC MUST be surfaced as music_muted=True
+        drv.audio_output = "- STREAM_MUSIC:\n   Muted: true\n   Devices: headset\n   Current: 4 (headset): 10\n"
+        self.assertTrue(dev.audio_route_info()["music_muted"])
 
         # Speaker-only with historical WIRED_HEADSET in Audio event log MUST NOT false-positive!
         drv.audio_output = (
@@ -289,6 +294,14 @@ class DeviceWrapperTests(unittest.TestCase):
         self.assertTrue(audio_hp["wired_headphone"])
 
         self.assertEqual(dev.app_version("com.ss.android.ugc.aweme"), "41.7.0")
+        self.assertEqual(dev.ensure_unlocked(), {"screen_on": True, "locked": False})
+
+        # Mid-sleep transition states MUST be treated as off (both 0ms mScreenOnEarly=false and 100ms mAwake=false)
+        drv.window_policy_output = "mAwake=truemScreenOnEarly=false mScreenOnFully=false\n"
+        self.assertFalse(dev.screen_status()["screen_on"])
+        drv.window_policy_output = "mAwake=falsemScreenOnEarly=true mScreenOnFully=true\nscreenState=SCREEN_STATE_ON\n"
+        self.assertFalse(dev.screen_status()["screen_on"])
+        drv.wake_sets_screen_on = True
         self.assertEqual(dev.ensure_unlocked(), {"screen_on": True, "locked": False})
 
         # Screen staying OFF after wake attempt MUST raise DeviceError

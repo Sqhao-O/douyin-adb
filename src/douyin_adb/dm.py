@@ -1,4 +1,4 @@
-"""Direct messages & interaction notifications (M2): list, read, text, voice, sticker, image, notify."""
+"""Direct messages & interaction notifications: list, read, text, voice, listen, sticker, image, notify."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .audio import SubprocessRunner, play_audio, validate_voice_audio
+from .audio import SubprocessRunner, play_audio, record_audio, transcribe_audio, validate_voice_audio
 from .pages import ensure_app_foreground, go_messages, guard_screen
 from .parser import (
     ScreenState,
@@ -568,6 +568,88 @@ def dm_voice(
         "target": cleaned,
         "duration_sec": round(duration, 2),
         "local_transcript": transcript,
+    }
+
+
+def dm_listen(
+    device: Any,
+    config: Config,
+    profile: SelectorProfile,
+    target: str,
+    *,
+    index: int = -1,
+    out_path: str | Path | None = None,
+    require_headset: bool = True,
+    runner: SubprocessRunner = subprocess.run,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Play a voice bubble in target chat, record via `record_cmd`, stop chaining, and optionally run ASR."""
+    cleaned = target.strip()
+    if not cleaned:
+        raise InvalidArgsError("target must not be empty")
+    if not config.audio.record_cmd:
+        raise InvalidArgsError("audio.record_cmd must be configured before using dm listen")
+
+    dest: Path
+    if out_path is not None:
+        raw_out = str(out_path).strip()
+        if not raw_out:
+            raise InvalidArgsError("--out must be a non-empty file path")
+        dest = Path(raw_out).expanduser().resolve()
+        if dest.is_dir():
+            raise InvalidArgsError(f"--out path is a directory, expected a file path: {dest}")
+    else:
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+        dest = (config.paths.data_dir / "recordings" / f"voice_{ts}.wav").resolve()
+
+    audio_info = device.audio_route_info()
+    if require_headset and not audio_info.get("wired_headset"):
+        raise DeviceError(
+            "wired_headset route not active in dumpsys audio "
+            "(check 3.5mm CTIA TRRS attenuator cable, or pass --no-headset-check to override)"
+        )
+    if (require_headset or audio_info.get("wired_headset")) and audio_info.get("music_muted"):
+        raise DeviceError("STREAM_MUSIC is muted; unmute media volume before dm listen")
+    if audio_info.get("wired_headset") and audio_info.get("headset_music_volume") == 0:
+        raise DeviceError("wired_headset media volume is 0; raise media volume before dm listen")
+
+    state = open_chat(device, config, profile, cleaned, sleep_fn=sleep_fn)
+
+    title = parse_chat_header(state.fg_root, state.screen_size, profile) or cleaned
+    msgs = parse_chat_messages(state.fg_root, state.screen_size, profile, chat_title=title)
+    voices = [m for m in msgs if m.type == "voice"]
+    if not voices:
+        shot = _shot(device, config, "dm_listen_no_voice")
+        raise UiError(f"No voice bubbles found in chat {cleaned!r}", screenshot=shot, page="chat_room")
+    try:
+        chosen = voices[index]
+    except IndexError as exc:
+        raise InvalidArgsError(
+            f"Voice bubble index {index} out of range (found {len(voices)} voice bubbles)"
+        ) from exc
+
+    duration = int(chosen.duration_sec) if chosen.duration_sec and chosen.duration_sec > 0 else 5
+
+    device.tap_bounds(chosen.bounds)
+    try:
+        recorded = record_audio(dest, duration + 1.0, config.audio, runner=runner)
+    finally:
+        # Pause media playback to prevent Douyin from auto-playing the next unread voice bubble.
+        try:
+            device.shell(["input", "keyevent", "127"])
+        except Exception as exc:
+            logger.warning("dm_listen: failed to send MEDIA_PAUSE: %s", exc)
+
+    transcript = transcribe_audio(recorded, config.audio, runner=runner)
+    return {
+        "target": title,
+        "sender": chosen.sender,
+        "is_self": chosen.is_self,
+        "voice_count": len(voices),
+        "duration_sec": duration,
+        "audio_file": str(recorded),
+        "bytes": recorded.stat().st_size,
+        "transcript": transcript,
     }
 
 

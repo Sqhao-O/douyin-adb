@@ -103,14 +103,14 @@
 
 ---
 
-## M4：听觉闭环、Agent 开箱体验与开源发布
+## M4：听觉闭环、Agent 开箱体验与开源发布（已完成）
 
-### [ ] M4-1 `dm listen`：收听对方语音气泡 + 可选 ASR
+### [x] M4-1 `dm listen`：收听对方语音气泡 + 可选 ASR
 - **交付要求**：从 XML `desc` 提取语音时长、核验 `wired_headset` 媒体音量 > 0、点播气泡并调 `record_cmd` 录制、结束后及时停播防连播下一条、可选过 `asr_cmd` 转文字。
 
-### [ ] M4-2 Agent Skill 与可选薄 MCP 包装
+### [x] M4-2 Agent Skill 与可选薄 MCP 包装
 - **目标文件**：`skills/douyin-adb/SKILL.md`、`src/douyin_adb/mcp_server.py`（`[mcp]` optional extra）
 - **交付要求**：`SKILL.md` 固化 `Read-Then-Act` 与 `exit 3` 急停规范；`mcp_server.py` 用 `asyncio.Lock` + 非阻塞/线程 `flock` 绝不卡死事件循环。
 
-### [ ] M4-3 开源发布打磨与终审
+### [x] M4-3 开源发布打磨与终审
 - **交付要求**：完善 `README.md`（含 OEM 权限清单、3.5mm 双向对录线阻抗/衰减接线图、故障排查）、补齐 `contrib/` 示例、确认 `arch_guard.py` / `pii_check.py` / CI 全绿 + **独立子 Agent 发布前终审**。

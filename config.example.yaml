@@ -6,7 +6,7 @@ device:
   serial: null
   # Default lock wait timeout in seconds (0 = fail fast with exit code 75).
   lock_timeout: 0
-  # Auto sleep screen after mutating commands finish.
+  # Auto sleep screen after workflow commands (dm/notify/feed/comments/engage/search/profile) finish.
   auto_sleep: true
   # Battery temperature warning threshold in Celsius.
   max_battery_temp_c: 39.0

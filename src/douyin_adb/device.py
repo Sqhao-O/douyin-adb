@@ -368,11 +368,26 @@ class AndroidDevice:
 
     def screen_status(self) -> dict[str, bool]:
         out = self.shell(["dumpsys", "window", "policy"])
-        screen_on = (
-            "screenState=SCREEN_STATE_ON" in out
-            or "mAwake=true" in out
-            or "mScreenOnFully=true" in out
-        )
+        # During Android's screen-off transition, mScreenOnEarly/mScreenOnFully flip false first
+        # (at 0ms while mAwake=true lingers) and mAwake flips false ~100ms later; treat any off
+        # signal as screen_on=False so back-to-back wake calls never race with goToSleep.
+        if any(
+            off in out
+            for off in (
+                "mAwake=false",
+                "mInteractive=false",
+                "mScreenOnEarly=false",
+                "mScreenOnFully=false",
+                "screenState=SCREEN_STATE_OFF",
+            )
+        ):
+            screen_on = False
+        else:
+            screen_on = (
+                "screenState=SCREEN_STATE_ON" in out
+                or "mAwake=true" in out
+                or "mScreenOnFully=true" in out
+            )
         locked = (
             "mShowingLockscreen=true" in out
             or "isStatusBarKeyguard=true" in out
@@ -395,8 +410,12 @@ class AndroidDevice:
                 self._u2.screen_on()
             except Exception as exc:
                 raise DeviceError(f"Failed to wake screen: {exc}") from exc
-            time.sleep(0.4)
-            st = self.screen_status()
+            # Poll briefly: waking from Doze can take 450-900ms before mScreenOnFully flips true.
+            for _ in range(10):
+                time.sleep(0.2)
+                st = self.screen_status()
+                if st["screen_on"]:
+                    break
             if not st["screen_on"]:
                 raise DeviceError("Screen remained off after wake attempt")
 
@@ -415,6 +434,20 @@ class AndroidDevice:
             self._u2.screen_off()
         except Exception as exc:
             raise DeviceError(f"Failed to sleep screen: {exc}") from exc
+        # Wait briefly for PowerManager to commit mAwake=false so immediate back-to-back calls
+        # (e.g. MCP tools) do not race with an in-flight goToSleep transition.
+        for _ in range(5):
+            try:
+                out = self.shell(["dumpsys", "window", "policy"])
+            except Exception:
+                break
+            if "mAwake=true" not in out and (
+                "mAwake=false" in out
+                or "mInteractive=false" in out
+                or "screenState=SCREEN_STATE_OFF" in out
+            ):
+                break
+            time.sleep(0.1)
 
     def app_version(self, package: str = "com.ss.android.ugc.aweme") -> str | None:
         out = self.shell(["dumpsys", "package", package])
@@ -548,6 +581,7 @@ class AndroidDevice:
         out = self.shell(["dumpsys", "audio"])
         wired_headset = False
         wired_headphone = False
+        music_muted = False
         headset_vol: int | None = None
         speaker_vol: int | None = None
         active_devices = ""
@@ -555,6 +589,9 @@ class AndroidDevice:
         music_sec = re.search(r"-\s*STREAM_MUSIC:(.*?)(?:\n-\s*STREAM_|\Z)", out, re.DOTALL)
         if music_sec:
             block = music_sec.group(1)
+            mute_m = re.search(r"^\s*Muted:\s*(true|false)\b", block, re.MULTILINE | re.IGNORECASE)
+            if mute_m:
+                music_muted = mute_m.group(1).lower() == "true"
             dev_m = re.search(r"^\s*Devices:\s*(.+)$", block, re.MULTILINE | re.IGNORECASE)
             if dev_m:
                 active_devices = dev_m.group(1).strip().lower()
@@ -573,6 +610,7 @@ class AndroidDevice:
         return {
             "wired_headset": wired_headset,
             "wired_headphone": wired_headphone,
+            "music_muted": music_muted,
             "active_devices": active_devices,
             "headset_music_volume": headset_vol,
             "speaker_music_volume": speaker_vol,

@@ -15,7 +15,7 @@ from typing import Any, TextIO
 
 from . import __version__
 from .device import AndroidDevice, resolve_serial
-from .dm import dm_image, dm_list, dm_read, dm_sticker, dm_text, dm_voice, notify_list
+from .dm import dm_image, dm_list, dm_listen, dm_read, dm_sticker, dm_text, dm_voice, notify_list
 from .doctor import run_doctor
 from .explore import search_douyin, view_profile
 from .feed import comments_post, comments_read, engage, feed_capture, feed_info, feed_next, feed_tab
@@ -101,7 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_shot.add_argument("--out", help="Destination PNG file path")
 
     # dm
-    p_dm = sub.add_parser("dm", help="Direct messages: list, read, text, voice, sticker, image")
+    p_dm = sub.add_parser("dm", help="Direct messages: list, read, text, voice, listen, sticker, image")
     _add_global_flags(p_dm, is_subparser=True)
     dm_sub = p_dm.add_subparsers(dest="dm_command", required=True)
 
@@ -126,6 +126,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_dm_voice.add_argument("--audio", required=True, help="Local WAV/MP3 audio file (<58s)")
     p_dm_voice.add_argument("--transcript", default=None, help="Optional transcript saved to sent.jsonl")
     p_dm_voice.add_argument("--dry-run", action="store_true", help="Hold mic and slide up to cancel")
+
+    p_dm_listen = dm_sub.add_parser("listen", help="Record a voice bubble via record_cmd (+ optional ASR)")
+    _add_global_flags(p_dm_listen, is_subparser=True)
+    p_dm_listen.add_argument("target", help="Exact friend or group chat name")
+    p_dm_listen.add_argument(
+        "--index",
+        type=int,
+        default=-1,
+        help="Index among visible voice bubbles (0-based or negative, default -1 latest)",
+    )
+    p_dm_listen.add_argument("--out", default=None, help="Output WAV file path")
+    p_dm_listen.add_argument(
+        "--no-headset-check",
+        action="store_true",
+        help="Allow recording even if dumpsys audio does not report wired_headset",
+    )
 
     p_dm_sticker = dm_sub.add_parser("sticker", help="Send a favorite sticker")
     _add_global_flags(p_dm_sticker, is_subparser=True)
@@ -334,6 +350,19 @@ def _dispatch(
                     ns.audio,
                     transcript=ns.transcript,
                     dry_run=ns.dry_run,
+                ),
+                "chat_room",
+            )
+        if ns.dm_command == "listen":
+            return (
+                dm_listen(
+                    device,
+                    config,
+                    profile,
+                    ns.target,
+                    index=ns.index,
+                    out_path=ns.out,
+                    require_headset=not ns.no_headset_check,
                 ),
                 "chat_room",
             )

@@ -168,6 +168,8 @@ def run_doctor(
             )
         if audio.get("wired_headset") and audio.get("headset_music_volume") == 0:
             warnings_list.append("wired_headset media volume is 0")
+        if audio.get("wired_headset") and audio.get("music_muted"):
+            warnings_list.append("STREAM_MUSIC is muted while wired_headset is active")
 
         battery = device.battery_info()
         temp_c = battery.get("temperature_c")

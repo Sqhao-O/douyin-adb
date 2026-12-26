@@ -16,6 +16,7 @@ from douyin_adb.device import AndroidDevice
 from douyin_adb.dm import (
     dm_image,
     dm_list,
+    dm_listen,
     dm_read,
     dm_sticker,
     dm_text,
@@ -511,6 +512,85 @@ class DmFlowsTests(unittest.TestCase):
             )
             self.assertEqual(rc, 0)
             self.assertEqual(drv_sl.screen_off_called, 1)
+
+    def test_dm_listen_records_voice_bubble_stops_playback_and_runs_optional_asr(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            out_wav = td_path / "heard.wav"
+            cfg = Config(
+                device=DeviceConfig(serial="mock-01", lock_timeout=0, auto_sleep=False),
+                app=AppConfig(package="com.ss.android.ugc.aweme", selector_profile="v41"),
+                paths=PathsConfig(data_dir=td_path / "data", screenshot_dir=td_path / "shots"),
+                audio=AudioConfig(
+                    record_cmd=["arecord", "-d", "{duration}", "{file}"],
+                    asr_cmd=["my-asr", "{file}"],
+                    hold_warmup_ms=1,
+                    hold_tail_ms=1,
+                ),
+            )
+            drv = _DmFakeDriver()
+            drv.xml_queue = [_chat_xml("&lt;USER_1&gt;")]
+            dev = AndroidDevice("mock-01", driver=drv)
+
+            seen_cmds: list[list[str]] = []
+
+            def _fake_runner(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                seen_cmds.append(list(cmd))
+                if cmd[0] == "arecord":
+                    _write_wav(Path(cmd[-1]), 1.0)
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                if cmd[0] == "my-asr":
+                    return subprocess.CompletedProcess(cmd, 0, stdout="你好世界\n", stderr="")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            res = dm_listen(
+                dev,
+                cfg,
+                self.profile,
+                "<USER_1>",
+                index=-1,
+                out_path=out_wav,
+                runner=_fake_runner,
+                sleep_fn=lambda _: None,
+            )
+            self.assertEqual(res["duration_sec"], 6)
+            self.assertEqual(res["voice_count"], 1)
+            self.assertEqual(res["transcript"], "你好世界")
+            self.assertEqual(Path(res["audio_file"]), out_wav.resolve())
+            # Recorded duration = ceil(6 + 1.0) = 7s (tighter tail margin to curb auto-chain bleed)
+            self.assertIn("7", seen_cmds[0])
+            # Sent KEYCODE_MEDIA_PAUSE (127) in finally to prevent chaining into next unread voice!
+            self.assertTrue(any(c[:3] == ["input", "keyevent", "127"] for c in drv.shell_cmds))
+
+            # Blank or directory --out MUST fail upfront before touching device
+            clicks_before = len(drv.clicks)
+            with self.assertRaises(InvalidArgsError):
+                dm_listen(dev, cfg, self.profile, "<USER_1>", out_path="   ", runner=_fake_runner, sleep_fn=lambda _: None)
+            with self.assertRaises(InvalidArgsError):
+                dm_listen(dev, cfg, self.profile, "<USER_1>", out_path=td_path, runner=_fake_runner, sleep_fn=lambda _: None)
+            self.assertEqual(len(drv.clicks), clicks_before)
+
+            # Muted STREAM_MUSIC on wired_headset MUST abort with DeviceError before tapping
+            drv.audio_output = (
+                "- STREAM_MUSIC:\n"
+                "   Muted: true\n"
+                "   Current: 4 (headset): 10\n"
+                "   Devices: headset\n"
+            )
+            with self.assertRaises(DeviceError):
+                dm_listen(dev, cfg, self.profile, "<USER_1>", runner=_fake_runner, sleep_fn=lambda _: None)
+            self.assertEqual(len(drv.clicks), clicks_before)
+
+            # Fails cleanly when wired_headset is NOT active (unless require_headset=False)
+            drv.audio_output = "- STREAM_MUSIC:\n   Muted: false\n   Devices: speaker\n   Current: 2 (speaker): 8\n"
+            drv.xml_queue = [_chat_xml("&lt;USER_1&gt;")]
+            with self.assertRaises(DeviceError):
+                dm_listen(dev, cfg, self.profile, "<USER_1>", runner=_fake_runner, sleep_fn=lambda _: None)
+
+            # Fails cleanly when record_cmd is unconfigured (before touching device)
+            cfg_no_rec = _make_config(td_path)
+            with self.assertRaises(InvalidArgsError):
+                dm_listen(dev, cfg_no_rec, self.profile, "<USER_1>", runner=_fake_runner, sleep_fn=lambda _: None)
 
 
 if __name__ == "__main__":
