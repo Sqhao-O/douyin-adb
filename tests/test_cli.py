@@ -1,0 +1,232 @@
+"""Offline unit tests for douyin_adb.doctor and douyin_adb.cli (M1-5)."""
+
+from __future__ import annotations
+
+import io
+import json
+import tempfile
+import unittest
+import warnings
+from pathlib import Path
+
+from douyin_adb.cli import run_cli
+from douyin_adb.device import AndroidDevice
+from douyin_adb.runtime import DeviceLock
+from test_pages import FakeU2Driver
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures"
+
+
+class CliAndDoctorTests(unittest.TestCase):
+    def _invoke(
+        self,
+        argv: list[str],
+        drv: FakeU2Driver,
+        *,
+        runtime_dir: Path,
+        env: dict[str, str] | None = None,
+    ) -> tuple[int, dict, str]:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        code = run_cli(
+            argv,
+            stdout=stdout,
+            stderr=stderr,
+            env=env if env is not None else {},
+            runtime_dir=runtime_dir,
+            serial_resolver=lambda s: s or "mock-serial-01",
+            device_factory=lambda s: AndroidDevice(serial=s, driver=drv),
+        )
+        raw_out = stdout.getvalue()
+        # stdout MUST ALWAYS be a single valid JSON object
+        parsed = json.loads(raw_out)
+        return code, parsed, stderr.getvalue()
+
+    def test_doctor_success_and_battery_temp_warning_and_ime_restore(self) -> None:
+        drv = FakeU2Driver()
+        drv.xml_queue = [(FIXTURES / "messages_list.xml").read_text(encoding="utf-8")]
+        drv.battery_output = "  level: 65\n  temperature: 405\n  status: 2\n  USB powered: true\n"
+
+        with tempfile.TemporaryDirectory() as td:
+            code, env_out, _ = self._invoke(["--pretty", "doctor"], drv, runtime_dir=Path(td))
+            self.assertEqual(code, 0)
+            self.assertTrue(env_out["ok"])
+            self.assertEqual(env_out["code"], "OK")
+            self.assertIsNone(env_out["error"])
+            self.assertEqual(env_out["meta"]["device"], "mock-serial-01")
+            self.assertEqual(env_out["meta"]["page"], "messages")
+            self.assertIsInstance(env_out["meta"]["ms"], int)
+
+            data = env_out["data"]
+            self.assertTrue(data["adb"]["ok"])
+            self.assertTrue(data["ime"]["ok"])
+            self.assertEqual(drv.ime, "com.sohu.inputmethod.sogou/.SogouIME")
+            self.assertEqual(data["app"]["version"], "41.7.0")
+            self.assertTrue(data["app"]["version_match"])
+            self.assertTrue(data["audio"]["wired_headset"])
+            self.assertAlmostEqual(data["battery"]["temperature_c"], 40.5)
+            # High temperature (>39.0C) should emit a warning
+            self.assertTrue(any("temperature" in w.lower() or "40.5" in w for w in data["warnings"]))
+
+    def test_doctor_halts_with_exit_3_on_risk_screen(self) -> None:
+        drv = FakeU2Driver()
+        drv.xml_queue = [
+            '<hierarchy rotation="0">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.TextView" text="人脸识别" bounds="[200,600][880,700]" />'
+            '</node></node></node></hierarchy>'
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            shot_dir = Path(td) / "shots"
+            code, payload, _ = self._invoke(
+                ["doctor", "--no-ime-test"],
+                drv,
+                runtime_dir=Path(td),
+                env={"DOUYIN_ADB_SCREENSHOT_DIR": str(shot_dir)},
+            )
+            self.assertEqual(code, 3)
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["code"], "RISK_DETECTED")
+            self.assertEqual(payload["meta"]["page"], "risk_gate")
+            self.assertIsNotNone(payload["meta"]["screenshot"])
+            self.assertTrue(Path(payload["meta"]["screenshot"]).is_file())
+
+    def test_ui_dump_returns_xml_inside_json_envelope_and_supports_sanitize_and_out(self) -> None:
+        drv = FakeU2Driver()
+        raw_xml = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<hierarchy rotation="0">'
+            '<node package="com.android.systemui" text="OTP 999999" bounds="[0,0][1080,80]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" resource-id="com.ss.android.ugc.aweme:id/tv_title" text="消息" bounds="[480,75][600,150]" />'
+            '<node package="com.ss.android.ugc.aweme" content-desc="Alice的头像" bounds="[30,380][170,500]" />'
+            '</node></node></node></hierarchy>'
+        )
+        drv.xml_queue = [raw_xml]
+
+        with tempfile.TemporaryDirectory() as td:
+            # Without --out: XML lives in data.xml inside JSON envelope (never raw XML on stdout)
+            code, payload, _ = self._invoke(["ui", "dump", "--sanitize"], drv, runtime_dir=Path(td))
+            self.assertEqual(code, 0)
+            self.assertTrue(payload["ok"])
+            self.assertTrue(payload["data"]["sanitized"])
+            xml_out = payload["data"]["xml"]
+            self.assertNotIn("com.android.systemui", xml_out)
+            self.assertNotIn("Alice", xml_out)
+            self.assertIn("消息", xml_out)
+
+            # With --out: writes file and omits huge xml blob from JSON
+            out_file = Path(td) / "fixture.xml"
+            code2, payload2, _ = self._invoke(
+                ["ui", "dump", "--sanitize", "--out", str(out_file)],
+                drv,
+                runtime_dir=Path(td),
+            )
+            self.assertEqual(code2, 0)
+            self.assertTrue(out_file.is_file())
+            self.assertNotIn("xml", payload2["data"])
+            self.assertEqual(payload2["data"]["out"], str(out_file.resolve()))
+
+    def test_ui_screenshot_and_device_commands(self) -> None:
+        drv = FakeU2Driver()
+        with tempfile.TemporaryDirectory() as td:
+            shot_file = Path(td) / "cap.png"
+            code, payload, _ = self._invoke(
+                ["ui", "screenshot", "--out", str(shot_file)],
+                drv,
+                runtime_dir=Path(td),
+            )
+            self.assertEqual(code, 0)
+            self.assertTrue(shot_file.is_file())
+            self.assertEqual(payload["data"]["out"], str(shot_file.resolve()))
+
+            code_s, payload_s, _ = self._invoke(["device", "status"], drv, runtime_dir=Path(td))
+            self.assertEqual(code_s, 0)
+            self.assertTrue(payload_s["data"]["screen"]["screen_on"])
+            self.assertEqual(payload_s["data"]["battery"]["level"], 72)
+
+            code_w, payload_w, _ = self._invoke(["device", "wake"], drv, runtime_dir=Path(td))
+            self.assertEqual(code_w, 0)
+            self.assertFalse(payload_w["data"]["screen"]["locked"])
+            self.assertEqual(drv.screen_off_called, 0)
+
+            code_sl, payload_sl, _ = self._invoke(["device", "sleep"], drv, runtime_dir=Path(td))
+            self.assertEqual(code_sl, 0)
+            self.assertEqual(drv.screen_off_called, 1)
+            self.assertFalse(payload_sl["data"]["screen_on"])
+
+    def test_exit_codes_for_invalid_args_busy_lock_and_warnings_to_stderr(self) -> None:
+        drv = FakeU2Driver()
+        with tempfile.TemporaryDirectory() as td:
+            rdir = Path(td)
+            # Invalid args -> exit 2 + JSON envelope on stdout
+            code, payload, _ = self._invoke(["nonexistent-cmd"], drv, runtime_dir=rdir)
+            self.assertEqual(code, 2)
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["code"], "INVALID_ARGS")
+
+            # Busy lock -> exit 75 + JSON envelope on stdout
+            with DeviceLock("mock-serial-01", timeout=0, cmd="other", runtime_dir=rdir):
+                code_b, payload_b, _ = self._invoke(["device", "status"], drv, runtime_dir=rdir)
+                self.assertEqual(code_b, 75)
+                self.assertFalse(payload_b["ok"])
+                self.assertEqual(payload_b["code"], "DEVICE_BUSY")
+
+            # Python warnings emitted inside device call MUST go to stderr, NOT corrupt stdout JSON
+            orig_app_ver = drv.shell
+
+            def _warn_shell(cmd: list[str] | str):
+                warnings.warn("u2 deprecation notice", UserWarning, stacklevel=2)
+                return orig_app_ver(cmd)
+
+            drv.shell = _warn_shell  # type: ignore[method-assign]
+            code_w, payload_w, err_out = self._invoke(["device", "status"], drv, runtime_dir=rdir)
+            self.assertEqual(code_w, 0)
+            self.assertTrue(payload_w["ok"])
+            self.assertIn("u2 deprecation notice", err_out)
+
+    def test_doctor_resleeps_locked_screen_handles_adbkeyboard_start_and_post_flags(self) -> None:
+        drv = FakeU2Driver()
+        drv.xml_queue = [(FIXTURES / "messages_list.xml").read_text(encoding="utf-8")]
+        # Start with screen OFF and locked after wake: doctor must re-sleep it in finally!
+        drv.window_policy_output = "mAwake=false\nmShowingLockscreen=true\nscreenState=SCREEN_STATE_OFF\n"
+
+        def _wake_to_locked() -> None:
+            drv.screen_on_called += 1
+            drv.window_policy_output = "mAwake=true\nmShowingLockscreen=true\nscreenState=SCREEN_STATE_ON\n"
+
+        drv.screen_on = _wake_to_locked  # type: ignore[method-assign]
+        with tempfile.TemporaryDirectory() as td:
+            code, payload, _ = self._invoke(
+                ["doctor", "--serial", "post-flag-01", "--no-ime-test"],
+                drv,
+                runtime_dir=Path(td),
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual(payload["meta"]["device"], "post-flag-01")
+            self.assertFalse(payload["data"]["healthy"])
+            self.assertEqual(drv.screen_off_called, 1)
+
+        # Starting on AdbKeyboard must still report ime.ok=True once restored to system IME
+        drv2 = FakeU2Driver()
+        drv2.ime = "com.github.uiautomator2/.AdbKeyboard"
+        drv2.xml_queue = [(FIXTURES / "messages_list.xml").read_text(encoding="utf-8")]
+        with tempfile.TemporaryDirectory() as td:
+            code2, payload2, _ = self._invoke(["doctor"], drv2, runtime_dir=Path(td))
+            self.assertEqual(code2, 0)
+            self.assertTrue(payload2["data"]["ime"]["ok"])
+
+        # Bad flag on nested subcommand -> exit 2 JSON envelope
+        with tempfile.TemporaryDirectory() as td:
+            code3, payload3, _ = self._invoke(["ui", "dump", "--bad-flag"], drv2, runtime_dir=Path(td))
+            self.assertEqual(code3, 2)
+            self.assertEqual(payload3["code"], "INVALID_ARGS")
+
+
+if __name__ == "__main__":
+    unittest.main()

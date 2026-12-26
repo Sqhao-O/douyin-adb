@@ -1,0 +1,100 @@
+# Version-agnostic semantic & structural selectors for Douyin Android.
+# Rule: NEVER put obfuscated short resource-ids (e.g. id/vvx, id/mpb) here.
+# Prefer semantic content-desc / text / text_regex, screen regions, anchor slots,
+# and known un-obfuscated resource-ids.
+
+package: "com.ss.android.ugc.aweme"
+
+bottom_nav:
+  # Bottom tab text nodes often have [0,0][0,0] bounds; derive 5 equal slots from center shoot button.
+  anchor:
+    - { by: desc, value: "拍摄，按钮" }
+  slots: 5
+  slot_index:
+    home: 0
+    friends: 1
+    shoot: 2
+    messages: 3
+    me: 4
+
+chat_room:
+  # Header region (y < 0.12*H) inside foreground content child.
+  header_region: [0.0, 0.0, 1.0, 0.12]
+  back_btn:
+    - { by: desc, value: "返回", region: [0.0, 0.0, 0.2, 0.12] }
+  more_btn:
+    - { by: desc, value: "更多", region: [0.8, 0.0, 1.0, 0.12] }
+  text_input:
+    - { by: id, value: "com.ss.android.ugc.aweme:id/msg_et" }
+    - { by: text_contains, value: "发消息", class: "android.widget.EditText" }
+  send_btn:
+    - { by: desc, value: "发送", region: [0.70, 0.35, 1.0, 1.0] }
+    - { by: text, value: "发送", region: [0.70, 0.35, 1.0, 1.0] }
+  voice_hold_btn:
+    # Note: clickable="false" (OnTouchListener); do not filter by clickable=true.
+    - { by: id, value: "com.ss.android.ugc.aweme:id/microphone_btn_new" }
+    - { by: text_regex, value: "^按住\\s*说话$" }
+  switch_to_text_btn:
+    - { by: desc, value: "文本", region: [0.0, 0.85, 1.0, 1.0] }
+  switch_to_voice_btn:
+    - { by: desc, value: "语音", region: [0.0, 0.85, 1.0, 1.0] }
+  emoji_btn:
+    - { by: desc, value: "表情", region: [0.65, 0.85, 1.0, 1.0] }
+  more_panel_btn:
+    - { by: desc, value: "更多面板", region: [0.75, 0.85, 1.0, 1.0] }
+  voice_bubble_desc_regex: "^(\\d+)\\s*秒的语音消息"
+  avatar_desc_regex: "^(.+)的头像$"
+
+messages_tab:
+  title:
+    - { by: id, value: "com.ss.android.ugc.aweme:id/tv_title", text: "消息" }
+    - { by: text, value: "消息", region: [0.0, 0.0, 1.0, 0.12] }
+  search_btn:
+    - { by: desc, value: "搜索", region: [0.7, 0.0, 1.0, 0.12] }
+  # Safe horizontal tap band inside a conversation row (avoids left avatar & right quick-action button).
+  row_safe_tap_x: [0.30, 0.65]
+  notify_row_text: "互动消息"
+
+feed:
+  live_keywords: ["点击进入直播间", "直播中", "进入直播间"]
+  ad_keywords: ["广告", "查看详情", "立即下载"]
+  like_btn:
+    - { by: desc_contains, value: "点赞", region: [0.8, 0.4, 1.0, 0.85] }
+    - { by: desc_contains, value: "喜欢", region: [0.8, 0.4, 1.0, 0.85] }
+  comment_btn:
+    - { by: desc_contains, value: "评论", region: [0.8, 0.45, 1.0, 0.9] }
+  favorite_btn:
+    - { by: desc_contains, value: "收藏", region: [0.8, 0.5, 1.0, 0.92] }
+  share_btn:
+    - { by: desc_contains, value: "分享", region: [0.8, 0.55, 1.0, 0.95] }
+
+benign_modals:
+  # Modals safe to auto-dismiss via guard_screen().
+  - name: "teen_mode"
+    match_any: ["青少年模式", "未成年人模式"]
+    dismiss:
+      - { by: text, value: "我知道了" }
+      - { by: text, value: "不再提醒" }
+      - { by: desc, value: "关闭" }
+  - name: "update_prompt"
+    match_any: ["发现新版本", "立即升级"]
+    dismiss: [{ by: text, value: "以后再说" }, { by: text, value: "暂不升级" }, { by: desc, value: "关闭" }]
+  - name: "say_hi_overlay"
+    match_any: ["打个招呼吧"]
+    dismiss: [{ by: desc, value: "关闭" }, { by: text, value: "关闭" }]
+  - name: "splash_skip"
+    match_any: ["跳过广告"]
+    dismiss: [{ by: text_contains, value: "跳过" }]
+
+risk_signals:
+  # Any match MUST immediately halt automation with exit code 3 (RISK_DETECTED).
+  keywords:
+    - "安全验证"
+    - "请完成下列验证"
+    - "拖动滑块"
+    - "按住左边按钮拖动"
+    - "人脸识别"
+    - "身份验证"
+    - "账号异常"
+    - "登录已失效"
+    - "账号已被封禁"

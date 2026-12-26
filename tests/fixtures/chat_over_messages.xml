@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][1080,1920]">
+    <node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][1080,1920]">
+      <!-- child[0]: occluded Messages tab (still marked visible-to-user="true" in Douyin 41.x) -->
+      <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][1080,1920]">
+        <node index="0" text="消息" resource-id="com.ss.android.ugc.aweme:id/tv_title" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[480,75][600,150]" />
+        <node index="1" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="搜索" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[940,75][1040,155]" />
+        <node index="2" text="" resource-id="" class="androidx.recyclerview.widget.RecyclerView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,350][1080,1780]">
+          <node index="0" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_1&gt;, &lt;TEXT_1&gt;, 09:30, 未读2条消息" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,350][1080,530]">
+            <node index="0" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_1&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[30,380][170,500]" />
+            <node index="1" text="&lt;USER_1&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[200,385][500,445]" />
+          </node>
+        </node>
+        <node index="3" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="拍摄，按钮" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[432,1790][648,1920]" />
+      </node>
+
+      <!-- child[1]: active foreground Chat Room for <USER_2> -->
+      <node index="1" text="" resource-id="" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][1080,1920]">
+        <!-- Top header (y < 0.12 * 1920 = 230) -->
+        <node index="0" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,60][1080,200]">
+          <node index="0" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="返回" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[20,80][120,180]" />
+          <node index="1" text="&lt;USER_2&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[150,80][520,145]" />
+          <node index="2" text="在线" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[150,148][260,188]" />
+          <node index="3" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="更多" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[960,80][1060,180]" />
+        </node>
+
+        <!-- Message list RecyclerView -->
+        <node index="1" text="" resource-id="" class="androidx.recyclerview.widget.RecyclerView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,200][1080,1660]">
+          <!-- Clipped offscreen node [0,0][0,0] -->
+          <node index="0" text="&lt;TEXT_99&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][0,0]" />
+          <!-- Centered timestamp -->
+          <node index="1" text="" resource-id="" class="android.widget.LinearLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,230][1080,290]">
+            <node index="0" text="21:30" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[480,240][600,285]" />
+          </node>
+          <!-- Centered system notice -->
+          <node index="2" text="" resource-id="" class="android.widget.LinearLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,300][1080,360]">
+            <node index="0" text="你们已经成为好友，现在可以开始聊天了" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[210,310][870,350]" />
+          </node>
+          <!-- Opponent long message (>50% width, with left avatar) -->
+          <node index="3" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,380][1080,540]">
+            <node index="0" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_2&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[28,390][136,498]" />
+            <node index="1" text="&lt;TEXT_2&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[156,390][860,520]" />
+          </node>
+          <!-- Opponent consecutive message WITHOUT avatar -->
+          <node index="4" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,550][1080,660]">
+            <node index="0" text="&lt;TEXT_3&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[156,560][520,645]" />
+          </node>
+          <!-- Self long message (>50% width, with right avatar) -->
+          <node index="5" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,680][1080,840]">
+            <node index="0" text="&lt;TEXT_4&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[220,690][924,820]" />
+            <node index="1" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_3&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[944,690][1052,798]" />
+          </node>
+          <!-- Self consecutive message WITHOUT avatar -->
+          <node index="6" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,850][1080,960]">
+            <node index="0" text="&lt;TEXT_5&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[640,860][924,945]" />
+          </node>
+          <!-- Opponent voice bubble -->
+          <node index="7" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,980][1080,1100]">
+            <node index="0" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_2&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[28,990][136,1098]" />
+            <node index="1" text="" resource-id="" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="7 秒的语音消息,按钮" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[156,995][460,1085]" />
+          </node>
+          <!-- Self failed message with red exclamation left of bubble -->
+          <node index="8" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,1120][1080,1240]">
+            <node index="0" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="发送失败" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[560,1150][620,1210]" />
+            <node index="1" text="&lt;TEXT_6&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[640,1135][924,1220]" />
+            <node index="2" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_3&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[944,1135][1052,1240]" />
+          </node>
+        </node>
+
+        <!-- Bottom quick-reply bar above input -->
+        <node index="2" text="" resource-id="" class="android.widget.LinearLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,1665][1080,1745]">
+          <node index="0" text="晚上好" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[28,1675][180,1735]" />
+          <node index="1" text="比心" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[200,1675][320,1735]" />
+          <node index="2" text="赞" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[340,1675][420,1735]" />
+        </node>
+
+        <!-- Input bar -->
+        <node index="3" text="" resource-id="" class="android.widget.LinearLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,1750][1080,1900]">
+          <node index="0" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="语音" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[20,1780][110,1870]" />
+          <node index="1" text="发消息..." resource-id="com.ss.android.ugc.aweme:id/msg_et" class="android.widget.EditText" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[130,1770][800,1880]" />
+          <node index="2" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="表情" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[820,1780][920,1870]" />
+          <node index="3" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="更多面板" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[940,1780][1040,1870]" />
+        </node>
+      </node>
+
+      <!-- child[2]: empty zero-bounds placeholder overlay -->
+      <node index="2" text="" resource-id="" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][0,0]" />
+    </node>
+  </node>
+</hierarchy>

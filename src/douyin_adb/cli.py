@@ -1,0 +1,369 @@
+"""Unified JSON CLI entrypoint for douyin-adb (pure JSON on stdout, logs/warnings on stderr)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+import time
+import warnings
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, TextIO
+
+from . import __version__
+from .device import AndroidDevice, resolve_serial
+from .doctor import run_doctor
+from .parser import analyze_screen, sanitize_xml
+from .runtime import (
+    EXIT_ERROR,
+    EXIT_OK,
+    Config,
+    DeviceLock,
+    DouyinAdbError,
+    InvalidArgsError,
+    load_config,
+)
+from .selectors import load_profile
+
+
+class _JsonArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser that raises InvalidArgsError instead of printing raw usage and exiting."""
+
+    def error(self, message: str) -> Any:
+        raise InvalidArgsError(message)
+
+
+def _add_global_flags(parser: argparse.ArgumentParser, *, is_subparser: bool) -> None:
+    default_val = argparse.SUPPRESS if is_subparser else None
+    bool_default = argparse.SUPPRESS if is_subparser else False
+    parser.add_argument("--config", dest="config", default=default_val, help="Path to config.yaml")
+    parser.add_argument("-s", "--serial", dest="serial", default=default_val, help="ADB device serial")
+    parser.add_argument(
+        "--lock-timeout",
+        dest="lock_timeout",
+        type=float,
+        default=default_val,
+        help="Device lock wait timeout in seconds (0 = fail fast with exit 75)",
+    )
+    parser.add_argument(
+        "--no-sleep",
+        dest="no_sleep",
+        action="store_true",
+        default=bool_default,
+        help="Do not auto-sleep screen after command completion",
+    )
+    parser.add_argument(
+        "--pretty",
+        dest="pretty",
+        action="store_true",
+        default=bool_default,
+        help="Pretty-print JSON output on stdout",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = _JsonArgumentParser(
+        prog="douyin-adb",
+        description="Lightweight Android ADB automation CLI for Douyin (JSON stdout contract).",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    _add_global_flags(parser, is_subparser=False)
+
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # doctor
+    p_doc = sub.add_parser("doctor", help="Run device, app, anchor, IME, audio, and battery checks")
+    _add_global_flags(p_doc, is_subparser=True)
+    p_doc.add_argument(
+        "--no-ime-test",
+        action="store_true",
+        help="Skip AdbKeyboard switch/restore test",
+    )
+
+    # ui
+    p_ui = sub.add_parser("ui", help="UI hierarchy dump and screenshot utilities")
+    _add_global_flags(p_ui, is_subparser=True)
+    ui_sub = p_ui.add_subparsers(dest="ui_command", required=True)
+
+    p_dump = ui_sub.add_parser("dump", help="Dump UI XML hierarchy (optionally allowlist-sanitized)")
+    _add_global_flags(p_dump, is_subparser=True)
+    p_dump.add_argument("--sanitize", action="store_true", help="Strip non-Douyin windows and redact PII")
+    p_dump.add_argument("--out", help="Write XML to path instead of embedding in JSON data.xml")
+
+    p_shot = ui_sub.add_parser("screenshot", help="Capture and validate a PNG screenshot")
+    _add_global_flags(p_shot, is_subparser=True)
+    p_shot.add_argument("--out", help="Destination PNG file path")
+
+    # device
+    p_dev = sub.add_parser("device", help="Device screen and status controls")
+    _add_global_flags(p_dev, is_subparser=True)
+    dev_sub = p_dev.add_subparsers(dest="device_command", required=True)
+
+    for name, help_text in (
+        ("status", "Show screen lock, app, battery, and audio route status"),
+        ("wake", "Wake and verify unlocked screen (does not auto-sleep)"),
+        ("sleep", "Turn off device screen"),
+    ):
+        p_d = dev_sub.add_parser(name, help=help_text)
+        _add_global_flags(p_d, is_subparser=True)
+
+    return parser
+
+
+def _write_envelope(
+    stream: TextIO,
+    *,
+    ok: bool,
+    code: str,
+    data: Any,
+    error: str | None,
+    device: str | None,
+    page: str | None,
+    ms: int,
+    screenshot: str | None,
+    pretty: bool,
+) -> None:
+    envelope = {
+        "ok": ok,
+        "code": code,
+        "data": data,
+        "error": error,
+        "meta": {
+            "device": device,
+            "page": page,
+            "ms": ms,
+            "screenshot": screenshot,
+        },
+    }
+    text = json.dumps(envelope, ensure_ascii=False, indent=2 if pretty else None)
+    stream.write(text + "\n")
+    stream.flush()
+
+
+def _cmd_label(ns: argparse.Namespace) -> str:
+    parts = [str(ns.command)]
+    if getattr(ns, "ui_command", None):
+        parts.append(str(ns.ui_command))
+    if getattr(ns, "device_command", None):
+        parts.append(str(ns.device_command))
+    return " ".join(parts)
+
+
+def _dispatch(
+    ns: argparse.Namespace,
+    config: Config,
+    device: Any,
+) -> tuple[dict[str, Any], str | None]:
+    profile = load_profile(config.app.selector_profile)
+
+    if ns.command == "doctor":
+        report = run_doctor(device, config, profile, test_ime=not ns.no_ime_test)
+        page = report.get("ui", {}).get("page")
+        return report, page
+
+    if ns.command == "ui":
+        if ns.ui_command == "dump":
+            raw_xml = device.dump_xml()
+            state = analyze_screen(raw_xml, profile)
+            xml_text = sanitize_xml(raw_xml, profile) if ns.sanitize else raw_xml
+            encoded = xml_text.encode("utf-8")
+            if ns.out:
+                out_path = Path(ns.out).expanduser().resolve()
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(xml_text, encoding="utf-8")
+                return (
+                    {
+                        "out": str(out_path),
+                        "sanitized": bool(ns.sanitize),
+                        "bytes": len(encoded),
+                        "page": state.page,
+                    },
+                    state.page,
+                )
+            return (
+                {
+                    "xml": xml_text,
+                    "sanitized": bool(ns.sanitize),
+                    "bytes": len(encoded),
+                    "page": state.page,
+                },
+                state.page,
+            )
+
+        if ns.ui_command == "screenshot":
+            if ns.out:
+                out_path = Path(ns.out).expanduser().resolve()
+            else:
+                ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+                out_path = (config.paths.screenshot_dir / f"screenshot_{ts}.png").resolve()
+            png_bytes = device.screenshot(out_path=out_path)
+            return ({"out": str(out_path), "bytes": len(png_bytes)}, None)
+
+    if ns.command == "device":
+        if ns.device_command == "status":
+            pkg = config.app.package
+            return (
+                {
+                    "serial": device.serial,
+                    "screen": device.screen_status(),
+                    "app": {
+                        "package": pkg,
+                        "version": device.app_version(pkg),
+                        "foreground": device.current_app(),
+                    },
+                    "battery": device.battery_info(),
+                    "audio": device.audio_route_info(),
+                },
+                None,
+            )
+        if ns.device_command == "wake":
+            st = device.ensure_unlocked()
+            return ({"serial": device.serial, "screen": st}, None)
+        if ns.device_command == "sleep":
+            device.sleep_screen()
+            return ({"serial": device.serial, "screen_on": False}, None)
+
+    raise InvalidArgsError(f"Unsupported command: {_cmd_label(ns)}")
+
+
+def run_cli(
+    argv: Sequence[str] | None = None,
+    *,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+    env: Mapping[str, str] | None = None,
+    cwd: Path | None = None,
+    home: Path | None = None,
+    runtime_dir: Path | None = None,
+    serial_resolver: Callable[[str | None], str] = resolve_serial,
+    device_factory: Callable[[str], Any] = AndroidDevice.connect,
+) -> int:
+    """Execute CLI command, writing a single JSON envelope to stdout and returning exit code."""
+    out_stream = sys.stdout if stdout is None else stdout
+    err_stream = sys.stderr if stderr is None else stderr
+
+    # Redirect Python warnings and package logging strictly to stderr so stdout stays pure JSON.
+    orig_showwarning = warnings.showwarning
+
+    def _stderr_showwarning(
+        message: Warning | str,
+        category: type[Warning],
+        filename: str,
+        lineno: int,
+        file: TextIO | None = None,
+        line: str | None = None,
+    ) -> None:
+        err_stream.write(warnings.formatwarning(message, category, filename, lineno, line))
+        err_stream.flush()
+
+    warnings.showwarning = _stderr_showwarning
+    err_handler = logging.StreamHandler(err_stream)
+    err_handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    managed_loggers: list[tuple[logging.Logger, bool]] = []
+    for log_name in ("douyin_adb", "uiautomator2", "adbutils"):
+        lg = logging.getLogger(log_name)
+        managed_loggers.append((lg, lg.propagate))
+        lg.addHandler(err_handler)
+        lg.propagate = False
+    pkg_logger = logging.getLogger("douyin_adb")
+
+    t0 = time.monotonic()
+    pretty = False
+    serial: str | None = None
+    page: str | None = None
+
+    try:
+        raw_argv = list(sys.argv[1:] if argv is None else argv)
+        pretty = "--pretty" in raw_argv
+        parser = build_parser()
+        try:
+            ns = parser.parse_args(raw_argv)
+        except SystemExit as exc:
+            return int(exc.code) if isinstance(exc.code, int) else EXIT_OK
+
+        pretty = bool(getattr(ns, "pretty", False))
+        config = load_config(
+            config_path=getattr(ns, "config", None),
+            env=env,
+            cwd=cwd,
+            home=home,
+            serial=getattr(ns, "serial", None),
+            lock_timeout=getattr(ns, "lock_timeout", None),
+            no_sleep=bool(getattr(ns, "no_sleep", False)),
+        )
+
+        serial = serial_resolver(config.device.serial)
+        with DeviceLock(
+            serial,
+            timeout=config.device.lock_timeout,
+            cmd=_cmd_label(ns),
+            runtime_dir=runtime_dir,
+        ):
+            device = device_factory(serial)
+            data, page = _dispatch(ns, config, device)
+
+        elapsed_ms = round((time.monotonic() - t0) * 1000)
+        _write_envelope(
+            out_stream,
+            ok=True,
+            code="OK",
+            data=data,
+            error=None,
+            device=serial,
+            page=page,
+            ms=elapsed_ms,
+            screenshot=None,
+            pretty=pretty,
+        )
+        return EXIT_OK
+
+    except DouyinAdbError as exc:
+        elapsed_ms = round((time.monotonic() - t0) * 1000)
+        _write_envelope(
+            out_stream,
+            ok=False,
+            code=exc.code,
+            data=None,
+            error=exc.message,
+            device=serial,
+            page=exc.page or page,
+            ms=elapsed_ms,
+            screenshot=exc.screenshot,
+            pretty=pretty,
+        )
+        return exc.exit_code
+
+    except Exception as exc:
+        elapsed_ms = round((time.monotonic() - t0) * 1000)
+        pkg_logger.exception("Unhandled error in CLI")
+        _write_envelope(
+            out_stream,
+            ok=False,
+            code="UI_ERROR",
+            data=None,
+            error=f"{type(exc).__name__}: {exc}",
+            device=serial,
+            page=page,
+            ms=elapsed_ms,
+            screenshot=None,
+            pretty=pretty,
+        )
+        return EXIT_ERROR
+
+    finally:
+        warnings.showwarning = orig_showwarning
+        for lg, prev_propagate in managed_loggers:
+            lg.removeHandler(err_handler)
+            lg.propagate = prev_propagate
+        err_handler.close()
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_cli(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

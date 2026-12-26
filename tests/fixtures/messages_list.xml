@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][1080,1920]">
+    <node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][1080,1920]">
+      <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,0][1080,1920]">
+        <node index="0" text="消息" resource-id="com.ss.android.ugc.aweme:id/tv_title" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[480,75][600,150]" />
+        <node index="1" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="搜索" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[940,75][1040,155]" />
+
+        <!-- Horizontal story rail (should NOT be treated as conversation rows) -->
+        <node index="2" text="" resource-id="" class="androidx.recyclerview.widget.RecyclerView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,170][1080,350]">
+          <node index="0" text="" resource-id="" class="android.widget.LinearLayout" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_9&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[20,180][200,340]" />
+          <node index="1" text="" resource-id="" class="android.widget.LinearLayout" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_10&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[220,180][400,340]" />
+        </node>
+
+        <!-- Vertical conversation list -->
+        <node index="3" text="" resource-id="" class="androidx.recyclerview.widget.RecyclerView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,360][1080,1780]">
+          <!-- Row 0: Notify row -->
+          <node index="0" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,360][1080,540]">
+            <node index="0" text="互动消息" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[200,390][450,450]" />
+            <node index="1" text="&lt;TEXT_1&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[200,455][760,510]" />
+            <node index="2" text="5" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[980,430][1035,485]" />
+          </node>
+          <!-- Row 1: Composite content-desc with 未读3条消息 -->
+          <node index="1" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_1&gt;, &lt;TEXT_2&gt;, 09:30, 未读3条消息" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,540][1080,720]">
+            <node index="0" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_1&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[30,570][170,690]" />
+            <node index="1" text="&lt;USER_1&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[200,570][500,625]" />
+            <node index="2" text="&lt;TEXT_2&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[200,635][720,690]" />
+            <node index="3" text="09:30" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[920,570][1040,620]" />
+          </node>
+          <!-- Row 2: Unread red-dot badge WITHOUT 未读N条消息 text + right-side quick action -->
+          <node index="2" text="" resource-id="" class="android.widget.RelativeLayout" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[0,720][1080,900]">
+            <node index="0" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="&lt;USER_2&gt;的头像" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[30,750][170,870]" />
+            <node index="1" text="&lt;USER_2&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[200,750][500,805]" />
+            <node index="2" text="&lt;TEXT_3&gt;" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[200,815][680,870]" />
+            <node index="3" text="昨天" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[700,815][780,870]" />
+            <node index="4" text="晚上好" resource-id="" class="android.widget.TextView" package="com.ss.android.ugc.aweme" content-desc="" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[840,775][990,845]" />
+            <node index="5" text="" resource-id="com.ss.android.ugc.aweme:id/unread_dot" class="android.view.View" package="com.ss.android.ugc.aweme" content-desc="" clickable="false" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[1010,795][1035,820]" />
+          </node>
+        </node>
+
+        <node index="4" text="" resource-id="" class="android.widget.ImageView" package="com.ss.android.ugc.aweme" content-desc="拍摄，按钮" clickable="true" enabled="true" checked="false" selected="false" visible-to-user="true" bounds="[432,1790][648,1920]" />
+      </node>
+    </node>
+  </node>
+</hierarchy>
