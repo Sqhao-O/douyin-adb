@@ -59,7 +59,7 @@ douyin-adb --pretty doctor
 | **私信与通知** | `douyin-adb dm list [--limit 20]` | 列出消息页会话、预览、未读红点与安全点击区 |
 | | `douyin-adb dm read "<name>" [--limit 20]` | 读指定好友/群聊记录（合并 `sent.jsonl` 语音转写） |
 | | `douyin-adb dm text "<name>" "<text>" [--dry-run]` | 安全发文字私信（顶栏精确核验 + 原 IME 恢复 + 回读验证） |
-| | `douyin-adb dm voice "<name>" --audio a.wav [--transcript "..."] [--dry-run]` | 长按发原生语音气泡（`--dry-run` 上滑取消） |
+| | `douyin-adb dm voice "<name>" (--audio a.wav \| --text "...") [--voice p] [--transcript "..."] [--dry-run]` | 长按发原生语音气泡（支持现成音频或 `tts_cmd` 合成，`--dry-run` 上滑取消） |
 | | `douyin-adb dm listen "<name>" [--index -1] [--out voice.wav] [--no-headset-check]` | 点播语音气泡并调用 `record_cmd` 回录 + 可选 `asr_cmd` 转写 |
 | | `douyin-adb dm sticker "<name>" [--index 0] [--dry-run]` | 发收藏表情（自动跳过首格 `+`） |
 | | `douyin-adb dm image "<name>" pic.png [--dry-run]` | 推送入库 MediaStore、选首图发送并清理远端临时图 |
@@ -122,7 +122,7 @@ douyin-adb --pretty doctor
 - **为什么必须带 ~2.2kΩ 阻抗与 30–40dB 衰减？**
   - 无 ~2.2kΩ 麦端阻抗时，Android 会将线缆识别为纯耳机（`wired_headphone`）而继续使用手机机身麦；
   - 主机 Line-Out 电平远高于手机 Mic-In，无衰减会严重爆音。
-- **接线核验**：插入后执行 `douyin-adb doctor`，确认 `audio.wired_headset == true` 且 `audio.headset_music_volume > 0`；然后在 `config.yaml` 中配置 `audio.play_cmd` / `record_cmd` / `asr_cmd`（参考 [`contrib/`](contrib/README.md) 示例）。
+- **接线核验**：插入后执行 `douyin-adb doctor`，确认 `audio.wired_headset == true` 且 `audio.headset_music_volume > 0`；然后在 `config.yaml` 中配置 `audio.play_cmd` / `tts_cmd` / `record_cmd` / `asr_cmd`（参考 [`contrib/`](contrib/README.md) 示例）。
 
 ---
 

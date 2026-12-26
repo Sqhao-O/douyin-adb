@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import Callable
@@ -11,7 +12,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .audio import SubprocessRunner, play_audio, record_audio, transcribe_audio, validate_voice_audio
+from .audio import (
+    SubprocessRunner,
+    play_audio,
+    record_audio,
+    synthesize_speech,
+    transcribe_audio,
+    validate_voice_audio,
+)
 from .pages import ensure_app_foreground, go_messages, guard_screen
 from .parser import (
     ScreenState,
@@ -30,6 +38,7 @@ from .runtime import (
     SentLog,
     TargetMismatchError,
     UiError,
+    normalize_audio_ext,
 )
 from .selectors import Bounds, SelectorProfile, UiNode
 
@@ -501,74 +510,127 @@ def dm_voice(
     config: Config,
     profile: SelectorProfile,
     target: str,
-    audio_path: str | Path,
+    audio_path: str | Path | None = None,
     *,
+    text: str | None = None,
+    voice: str | None = None,
     transcript: str | None = None,
     dry_run: bool = False,
     runner: SubprocessRunner = subprocess.run,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """Send a native voice bubble via hold-to-talk + `play_cmd` (`--dry-run` slides up to cancel)."""
+    """Send a native voice bubble via hold-to-talk + `play_cmd` (from `--audio` or `tts_cmd` `--text`)."""
     cleaned = target.strip()
-    duration = validate_voice_audio(audio_path, max_sec=config.audio.max_voice_sec, runner=runner)
+    if not cleaned:
+        raise InvalidArgsError("target must not be empty")
+
+    has_audio = audio_path is not None
+    has_text = text is not None
+    if has_audio == has_text:
+        raise InvalidArgsError("Provide exactly one of audio_path (--audio) or text (--text)")
+    if has_audio and not str(audio_path).strip():
+        raise InvalidArgsError("audio_path (--audio) must not be empty")
+    if not has_text and voice is not None and voice.strip():
+        raise InvalidArgsError("--voice can only be used with --text")
+
+    cleaned_text = text.strip() if text is not None else ""
+    if has_text and not cleaned_text:
+        raise InvalidArgsError("TTS text (--text) must not be empty")
+    if has_text and not config.audio.tts_cmd:
+        raise InvalidArgsError("audio.tts_cmd must be configured before using dm voice --text")
+    tts_ext = normalize_audio_ext(config.audio.tts_ext, "audio.tts_ext") if has_text else ".wav"
     if not dry_run and not config.audio.play_cmd:
         raise InvalidArgsError("audio.play_cmd must be configured before sending voice messages")
 
-    state = open_chat(device, config, profile, cleaned, sleep_fn=sleep_fn)
-    state = _ensure_voice_mode(device, config, profile, state, sleep_fn=sleep_fn)
-    voice_btn = _find_bottom_control(state.fg_root, "chat_room.voice_hold_btn", state.screen_size, profile)
-    if voice_btn is None:
-        shot = _shot(device, config, "dm_no_voice_btn")
-        raise UiError("Voice hold button (microphone_btn_new) not found", screenshot=shot, page=state.page)
+    effective_transcript = (
+        (transcript.strip() or None)
+        if transcript is not None
+        else (cleaned_text if has_text else None)
+    )
 
-    ok, actual = verify_chat_title(state.fg_root, cleaned, state.screen_size, profile)
-    if not ok:
-        shot = _shot(device, config, "dm_voice_title_mismatch")
-        raise TargetMismatchError(
-            f"Chat title mismatch before voice hold: expected {cleaned!r}, got {actual!r}",
-            screenshot=shot,
-            page=state.page,
+    tmp_ctx: tempfile.TemporaryDirectory[str] | None = None
+    try:
+        if has_text:
+            tmp_ctx = tempfile.TemporaryDirectory(prefix="douyin-adb-tts-")
+            resolved_audio: Path = synthesize_speech(
+                cleaned_text,
+                Path(tmp_ctx.name) / f"voice{tts_ext}",
+                config.audio,
+                voice=voice,
+                runner=runner,
+            )
+        else:
+            assert audio_path is not None
+            resolved_audio = Path(audio_path).expanduser().resolve()
+
+        duration = validate_voice_audio(resolved_audio, max_sec=config.audio.max_voice_sec, runner=runner)
+
+        state = open_chat(device, config, profile, cleaned, sleep_fn=sleep_fn)
+        state = _ensure_voice_mode(device, config, profile, state, sleep_fn=sleep_fn)
+        voice_btn = _find_bottom_control(state.fg_root, "chat_room.voice_hold_btn", state.screen_size, profile)
+        if voice_btn is None:
+            shot = _shot(device, config, "dm_no_voice_btn")
+            raise UiError("Voice hold button (microphone_btn_new) not found", screenshot=shot, page=state.page)
+
+        ok, actual = verify_chat_title(state.fg_root, cleaned, state.screen_size, profile)
+        if not ok:
+            shot = _shot(device, config, "dm_voice_title_mismatch")
+            raise TargetMismatchError(
+                f"Chat title mismatch before voice hold: expected {cleaned!r}, got {actual!r}",
+                screenshot=shot,
+                page=state.page,
+            )
+
+        cx, cy = voice_btn.bounds.center
+        hold_fn = (
+            None
+            if dry_run
+            else (lambda: play_audio(resolved_audio, config.audio, duration_sec=duration, runner=runner))
+        )
+        device.hold_gesture(
+            cx,
+            cy,
+            hold_fn=hold_fn,
+            warmup_ms=config.audio.hold_warmup_ms,
+            tail_ms=config.audio.hold_tail_ms,
+            cancel_slide_up=dry_run,
+            cancel_on_error=True,
         )
 
-    cx, cy = voice_btn.bounds.center
-    hold_fn = (
-        None
-        if dry_run
-        else (lambda: play_audio(audio_path, config.audio, duration_sec=duration, runner=runner))
-    )
-    device.hold_gesture(
-        cx,
-        cy,
-        hold_fn=hold_fn,
-        warmup_ms=config.audio.hold_warmup_ms,
-        tail_ms=config.audio.hold_tail_ms,
-        cancel_slide_up=dry_run,
-        cancel_on_error=True,
-    )
+        if dry_run:
+            return {
+                "dry_run": True,
+                "sent": False,
+                "cancelled_by_slide_up": True,
+                "target": cleaned,
+                "duration_sec": round(duration, 2),
+                "synthesized": has_text,
+                "local_transcript": effective_transcript,
+            }
 
-    if dry_run:
+        sleep_fn(0.8)
+        after = guard_screen(device, profile, screenshot_dir=config.paths.screenshot_dir, sleep_fn=sleep_fn)
+        _assert_title_and_no_send_error(device, config, profile, after, cleaned)
+
+        SentLog(config.paths.data_dir / "sent.jsonl").append(
+            {
+                "target": cleaned,
+                "kind": "voice",
+                "duration_sec": round(duration),
+                "local_transcript": effective_transcript,
+            }
+        )
         return {
-            "dry_run": True,
-            "sent": False,
-            "cancelled_by_slide_up": True,
+            "sent": True,
+            "dry_run": False,
             "target": cleaned,
             "duration_sec": round(duration, 2),
+            "synthesized": has_text,
+            "local_transcript": effective_transcript,
         }
-
-    sleep_fn(0.8)
-    after = guard_screen(device, profile, screenshot_dir=config.paths.screenshot_dir, sleep_fn=sleep_fn)
-    _assert_title_and_no_send_error(device, config, profile, after, cleaned)
-
-    SentLog(config.paths.data_dir / "sent.jsonl").append(
-        {"target": cleaned, "kind": "voice", "duration_sec": round(duration), "local_transcript": transcript}
-    )
-    return {
-        "sent": True,
-        "dry_run": False,
-        "target": cleaned,
-        "duration_sec": round(duration, 2),
-        "local_transcript": transcript,
-    }
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
 
 
 def dm_listen(

@@ -40,6 +40,7 @@ _QUICK_ACTION_LABELS = frozenset(
 )
 _RECEIPT_LABELS = frozenset({"已读", "未读", "已送达", "全部已读"})
 _READ_COUNT_RE = re.compile(r"^\d{1,3}人已读$")
+_BACK_UNREAD_BADGE_RE = re.compile(r"^\d{1,3}\+?$")
 _COMMENT_INPUT_HINTS = ("善语结善缘", "发条评论", "有爱评论", "留下你的精彩评论", "期待你的评论")
 _EXTRA_UI_LITERALS = frozenset(
     {
@@ -667,6 +668,9 @@ def parse_chat_header(
         if not txt or txt in {"返回", "更多"} or _HEADER_SUBTITLE_RE.match(txt) or _AVATAR_RE.match(txt):
             continue
         cx, cy = node.bounds.center
+        # Skip the unread-count pill rendered right next to the top-left '<' back button (e.g. "< 3").
+        if (cx / width) < 0.18 and node.bounds.width < 0.12 * width and _BACK_UNREAD_BADGE_RE.match(txt):
+            continue
         if ry1 <= (cy / height) <= ry2 and 0.10 <= (cx / width) <= 0.85:
             candidates.append((node, txt))
     if not candidates:

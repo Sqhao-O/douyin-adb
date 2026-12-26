@@ -24,12 +24,18 @@ paths:
 
 audio:
   # Recommended: bidirectional 3.5mm USB soundcard + ground-loop isolator + CTIA attenuator cable.
-  # Use argument lists (never shell=True). `{file}` and `{duration}` are substituted safely.
+  # Use argument lists (never shell=True). Placeholders `{file}`, `{duration}`, `{text}`, `{stem}`, `{voice}` are substituted safely.
   play_cmd: ["paplay", "{file}"]
   record_cmd: null
   # Example record_cmd:
   # record_cmd: ["arecord", "-D", "default", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", "{duration}", "{file}"]
   asr_cmd: null
+  # Optional TTS hook used by `dm voice --text "..." [--voice preset]` (must write audio to `{file}`).
+  tts_cmd: null
+  # Example tts_cmd:
+  # tts_cmd: ["/path/to/douyin-adb/contrib/tts_cli_example.sh", "{text}", "{file}", "{voice}"]
+  tts_timeout_s: 120
+  tts_ext: ".wav"
   # Warmup / tail hold margins in milliseconds around voice playback.
   hold_warmup_ms: 500
   hold_tail_ms: 400

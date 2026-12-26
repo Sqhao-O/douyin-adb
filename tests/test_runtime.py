@@ -187,6 +187,32 @@ class ConfigDiscoveryTests(unittest.TestCase):
             cfg_empty = load_config(config_path=empty_paths, env={}, cwd=root, home=root)
             self.assertEqual(cfg_empty.paths.data_dir, (root / ".local" / "share" / "douyin-adb").resolve())
 
+    def test_audio_tts_config_parsing_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ok_cfg = root / "ok.yaml"
+            ok_cfg.write_text(
+                "audio:\n"
+                "  tts_cmd: ['my-tts', '{text}', '{file}']\n"
+                "  tts_timeout_s: 90\n"
+                "  tts_ext: mp3\n",
+                encoding="utf-8",
+            )
+            cfg = load_config(config_path=ok_cfg, env={}, cwd=root, home=root)
+            self.assertEqual(cfg.audio.tts_cmd, ["my-tts", "{text}", "{file}"])
+            self.assertAlmostEqual(cfg.audio.tts_timeout_s, 90.0)
+            self.assertEqual(cfg.audio.tts_ext, ".mp3")
+
+            bad_ext = root / "bad_ext.yaml"
+            bad_ext.write_text("audio:\n  tts_ext: '../evil'\n", encoding="utf-8")
+            with self.assertRaises(InvalidArgsError):
+                load_config(config_path=bad_ext, env={}, cwd=root, home=root)
+
+            bad_timeout = root / "bad_timeout.yaml"
+            bad_timeout.write_text("audio:\n  tts_timeout_s: 0\n", encoding="utf-8")
+            with self.assertRaises(InvalidArgsError):
+                load_config(config_path=bad_timeout, env={}, cwd=root, home=root)
+
     def test_relative_paths_resolve_against_config_dir_and_null_uses_xdg(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

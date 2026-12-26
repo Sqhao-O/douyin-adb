@@ -1,4 +1,4 @@
-"""Pluggable shell-free audio playback, recording, duration probing, and ASR hooks."""
+"""Pluggable shell-free audio playback, recording, duration probing, TTS, and ASR hooks."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ _PLACEHOLDER_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
 
 
 def render_cmd(template: Sequence[str], **variables: str) -> list[str]:
-    """Single-pass substitution of `{file}` / `{duration}` in an argv list (never shell=True)."""
+    """Single-pass substitution of `{file}` / `{duration}` / `{text}` / `{stem}` / `{voice}` (never shell=True)."""
     if isinstance(template, (str, bytes)) or not template:
         raise InvalidArgsError("Audio command template must be a non-empty list of strings")
 
@@ -183,3 +183,55 @@ def transcribe_audio(
     if proc.returncode != 0:
         raise DeviceError(f"asr_cmd exited {proc.returncode}: {proc.stderr.strip()}")
     return proc.stdout.strip()
+
+
+def synthesize_speech(
+    text: str,
+    out_path: str | Path,
+    config: AudioConfig,
+    *,
+    voice: str | None = None,
+    runner: SubprocessRunner = subprocess.run,
+) -> Path:
+    """Synthesize speech into `out_path` via configured `audio.tts_cmd` (shell=False)."""
+    cleaned = text.strip()
+    if not cleaned:
+        raise InvalidArgsError("TTS text must not be empty")
+    if not config.tts_cmd:
+        raise InvalidArgsError("audio.tts_cmd must be configured before synthesizing speech from --text")
+    timeout_s = config.tts_timeout_s
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not math.isfinite(timeout_s) or timeout_s <= 0:
+        raise InvalidArgsError(f"audio.tts_timeout_s must be a finite number > 0, got {timeout_s!r}")
+
+    raw_out = str(out_path).strip()
+    if not raw_out:
+        raise InvalidArgsError("TTS output path must not be empty")
+    dest = Path(raw_out).expanduser().resolve()
+    if dest.is_dir():
+        raise InvalidArgsError(f"TTS output path is a directory, expected a file path: {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    stem = str(dest.with_suffix(""))
+    cmd = render_cmd(
+        config.tts_cmd,
+        text=cleaned,
+        file=str(dest),
+        stem=stem,
+        voice=(voice or "").strip(),
+    )
+    try:
+        proc = runner(cmd, capture_output=True, text=True, check=False, timeout=float(timeout_s))
+    except FileNotFoundError as exc:
+        raise DeviceError(f"tts_cmd executable not found: {cmd[0]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise DeviceError(f"tts_cmd ({cmd[0]}) timed out after {float(timeout_s):g}s") from exc
+    except Exception as exc:
+        raise DeviceError(f"tts_cmd failed: {exc}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or "").strip() or (proc.stdout or "").strip()
+        if len(detail) > 500:
+            detail = "..." + detail[-500:]
+        suffix = f": {detail}" if detail else ""
+        raise DeviceError(f"tts_cmd exited {proc.returncode}{suffix}")
+    if not dest.is_file() or dest.stat().st_size == 0:
+        raise DeviceError(f"tts_cmd produced no audio output at {dest}")
+    return dest

@@ -1,6 +1,13 @@
 """douyin-adb: lightweight Android ADB automation CLI & AI Agent toolkit for Douyin."""
 
-from .audio import play_audio, probe_audio_duration, record_audio, transcribe_audio, validate_voice_audio
+from .audio import (
+    play_audio,
+    probe_audio_duration,
+    record_audio,
+    synthesize_speech,
+    transcribe_audio,
+    validate_voice_audio,
+)
 from .device import AndroidDevice, resolve_serial
 from .dm import dm_image, dm_list, dm_listen, dm_read, dm_sticker, dm_text, dm_voice, notify_list, open_chat
 from .doctor import run_doctor
@@ -108,6 +115,7 @@ __all__ = [
     "run_doctor",
     "sanitize_xml",
     "search_douyin",
+    "synthesize_speech",
     "transcribe_audio",
     "validate_voice_audio",
     "verify_chat_title",

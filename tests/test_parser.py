@@ -89,6 +89,21 @@ class ForegroundAndOverlayTests(unittest.TestCase):
         title = parse_chat_header(state.fg_root, state.screen_size, self.profile)
         self.assertEqual(title, "<USER_10>(5)")
 
+        # Top-left unread counter pill next to back arrow ("< 3") MUST NOT shadow real chat title
+        unread_header_xml = (
+            '<hierarchy rotation="0">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.Button" content-desc="返回" bounds="[0,63][90,179]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.TextView" text="3" bounds="[86,95][138,145]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.TextView" text="&lt;USER_1&gt;" bounds="[262,97][428,144]" />'
+            '<node package="com.ss.android.ugc.aweme" resource-id="com.ss.android.ugc.aweme:id/msg_et" class="android.widget.EditText" text="发消息" bounds="[120,1750][800,1880]" />'
+            '</node></node></node></hierarchy>'
+        )
+        uh_state = analyze_screen(unread_header_xml, self.profile)
+        self.assertEqual(parse_chat_header(uh_state.fg_root, uh_state.screen_size, self.profile), "<USER_1>")
+
         msgs = parse_chat_messages(state.fg_root, state.screen_size, self.profile, chat_title=title)
         self.assertEqual(len(msgs), 4)
         self.assertEqual((msgs[0].sender, msgs[0].is_self, msgs[0].content), ("<USER_1>", False, "<TEXT_1>"))

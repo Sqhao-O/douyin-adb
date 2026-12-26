@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -116,6 +117,9 @@ class AudioConfig:
     play_cmd: list[str] | None = None
     record_cmd: list[str] | None = None
     asr_cmd: list[str] | None = None
+    tts_cmd: list[str] | None = None
+    tts_timeout_s: float = 120.0
+    tts_ext: str = ".wav"
     hold_warmup_ms: int = 500
     hold_tail_ms: int = 400
     max_voice_sec: int = 58
@@ -131,13 +135,36 @@ class Config:
 
 
 def _parse_non_negative_float(raw: Any, label: str) -> float:
+    if isinstance(raw, bool):
+        raise InvalidArgsError(f"Invalid {label}: {raw!r}")
     try:
         val = float(raw)
     except (TypeError, ValueError) as exc:
         raise InvalidArgsError(f"Invalid {label}: {raw!r}") from exc
-    if val < 0:
-        raise InvalidArgsError(f"{label} must be >= 0, got {val}")
+    if not math.isfinite(val) or val < 0:
+        raise InvalidArgsError(f"{label} must be a finite number >= 0, got {val}")
     return val
+
+
+def _parse_positive_float(raw: Any, label: str) -> float:
+    val = _parse_non_negative_float(raw, label)
+    if val <= 0:
+        raise InvalidArgsError(f"{label} must be > 0, got {val}")
+    return val
+
+
+_ALLOWED_AUDIO_EXTS = frozenset({".wav", ".mp3", ".ogg", ".flac", ".m4a"})
+
+
+def normalize_audio_ext(raw: Any, label: str = "audio.tts_ext") -> str:
+    if not isinstance(raw, str) or not raw.strip():
+        raise InvalidArgsError(f"Invalid {label}: {raw!r}")
+    ext = raw.strip().lower()
+    if not ext.startswith("."):
+        ext = "." + ext
+    if ext not in _ALLOWED_AUDIO_EXTS:
+        raise InvalidArgsError(f"{label} must be one of {sorted(_ALLOWED_AUDIO_EXTS)}, got {raw!r}")
+    return ext
 
 
 def _parse_non_negative_int(raw: Any, label: str) -> int:
@@ -314,6 +341,9 @@ def load_config(
         play_cmd=_parse_cmd_list(audio_raw.get("play_cmd"), "audio.play_cmd"),
         record_cmd=_parse_cmd_list(audio_raw.get("record_cmd"), "audio.record_cmd"),
         asr_cmd=_parse_cmd_list(audio_raw.get("asr_cmd"), "audio.asr_cmd"),
+        tts_cmd=_parse_cmd_list(audio_raw.get("tts_cmd"), "audio.tts_cmd"),
+        tts_timeout_s=_parse_positive_float(audio_raw.get("tts_timeout_s", 120.0), "audio.tts_timeout_s"),
+        tts_ext=normalize_audio_ext(audio_raw.get("tts_ext", ".wav"), "audio.tts_ext"),
         hold_warmup_ms=_parse_non_negative_int(audio_raw.get("hold_warmup_ms", 500), "audio.hold_warmup_ms"),
         hold_tail_ms=_parse_non_negative_int(audio_raw.get("hold_tail_ms", 400), "audio.hold_tail_ms"),
         max_voice_sec=_parse_non_negative_int(audio_raw.get("max_voice_sec", 58), "audio.max_voice_sec"),

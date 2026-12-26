@@ -120,10 +120,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_dm_text.add_argument("text", help="Message text to send")
     p_dm_text.add_argument("--dry-run", action="store_true", help="Verify room/input without sending")
 
-    p_dm_voice = dm_sub.add_parser("voice", help="Send a native voice bubble via play_cmd")
+    p_dm_voice = dm_sub.add_parser("voice", help="Send a native voice bubble via play_cmd (from --audio or --text)")
     _add_global_flags(p_dm_voice, is_subparser=True)
     p_dm_voice.add_argument("target", help="Exact friend or group chat name")
-    p_dm_voice.add_argument("--audio", required=True, help="Local WAV/MP3 audio file (<58s)")
+    voice_src = p_dm_voice.add_mutually_exclusive_group(required=True)
+    voice_src.add_argument("--audio", default=None, help="Local WAV/MP3 audio file (<58s)")
+    voice_src.add_argument("--text", default=None, help="Synthesize speech via configured audio.tts_cmd")
+    p_dm_voice.add_argument("--voice", default=None, help="Optional preset/voice passed as {voice} to tts_cmd")
     p_dm_voice.add_argument("--transcript", default=None, help="Optional transcript saved to sent.jsonl")
     p_dm_voice.add_argument("--dry-run", action="store_true", help="Hold mic and slide up to cancel")
 
@@ -348,6 +351,8 @@ def _dispatch(
                     profile,
                     ns.target,
                     ns.audio,
+                    text=ns.text,
+                    voice=ns.voice,
                     transcript=ns.transcript,
                     dry_run=ns.dry_run,
                 ),

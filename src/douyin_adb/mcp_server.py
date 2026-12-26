@@ -216,11 +216,19 @@ def create_mcp_server(
 
     @mcp.tool()
     async def send_dm_voice(
-        target: str, audio: str, transcript: str | None = None, dry_run: bool = False
+        target: str,
+        audio: str | None = None,
+        text: str | None = None,
+        voice: str | None = None,
+        transcript: str | None = None,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
+        """Send a voice DM from either a local `audio` file or `text` synthesized via `audio.tts_cmd` (mutually exclusive; optional `voice` preset for `text`)."""
         return await runner.call(
             "dm voice",
-            lambda d, c, p: dm_voice(d, c, p, target, audio, transcript=transcript, dry_run=dry_run),
+            lambda d, c, p: dm_voice(
+                d, c, p, target, audio, text=text, voice=voice, transcript=transcript, dry_run=dry_run
+            ),
             page="chat_room",
         )
 

@@ -72,7 +72,7 @@ douyin-adb ui screenshot --out screen.png             # Validated PNG screenshot
 douyin-adb dm list --limit 20                         # List conversations with unread badges & safe tap bands
 douyin-adb dm read "<exact_name>" --limit 20          # Read bubbles (merges sent.jsonl voice local_transcript)
 douyin-adb dm text "<exact_name>" "<msg>" [--dry-run] # Safe IME text DM with exact foreground header check
-douyin-adb dm voice "<exact_name>" --audio clip.wav [--transcript "<text>"] [--dry-run]
+douyin-adb dm voice "<exact_name>" (--audio clip.wav | --text "<msg>") [--voice <preset>] [--transcript "<text>"] [--dry-run]
 douyin-adb dm listen "<exact_name>" [--index -1] [--out voice.wav] [--no-headset-check] # Record voice bubble (+ optional ASR)
 douyin-adb dm sticker "<exact_name>" [--index 0] [--dry-run]
 douyin-adb dm image "<exact_name>" photo.png [--dry-run]

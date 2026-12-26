@@ -14,6 +14,7 @@ from douyin_adb.audio import (
     probe_audio_duration,
     record_audio,
     render_cmd,
+    synthesize_speech,
     transcribe_audio,
     validate_voice_audio,
 )
@@ -134,6 +135,111 @@ class AudioHookExecutionTests(unittest.TestCase):
 
             self.assertEqual(transcribe_audio(out_wav, cfg, runner=_asr_run), "hello there")
             self.assertIsNone(transcribe_audio(out_wav, AudioConfig(asr_cmd=None), runner=_asr_run))
+
+    def test_synthesize_speech_hook_renders_placeholders_and_validates_output(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_wav = Path(td) / "clip.wav"
+            seen: list[tuple[list[str], dict[str, Any]]] = []
+
+            def _tts_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                seen.append((list(cmd), dict(kwargs)))
+                self.assertFalse(kwargs.get("shell", False))
+                _write_wav(out_wav, 1.5)
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            cfg = AudioConfig(
+                tts_cmd=["my-tts", "--text", "{text}", "--out", "{file}", "--stem", "{stem}", "--voice", "{voice}"],
+                tts_timeout_s=95.0,
+            )
+            # `{file}` inside text MUST NOT be double-substituted!
+            res = synthesize_speech("hello {file}", out_wav, cfg, voice="v1", runner=_tts_run)
+            self.assertEqual(res, out_wav.resolve())
+            self.assertEqual(
+                seen[0][0],
+                [
+                    "my-tts",
+                    "--text",
+                    "hello {file}",
+                    "--out",
+                    str(out_wav.resolve()),
+                    "--stem",
+                    str(out_wav.resolve().with_suffix("")),
+                    "--voice",
+                    "v1",
+                ],
+            )
+            self.assertEqual(seen[0][1].get("timeout"), 95.0)
+
+            with self.assertRaises(InvalidArgsError):
+                synthesize_speech("   ", out_wav, cfg, runner=_tts_run)
+            with self.assertRaises(InvalidArgsError):
+                synthesize_speech("hi", out_wav, AudioConfig(tts_cmd=None), runner=_tts_run)
+            with self.assertRaises(DeviceError):
+                synthesize_speech(
+                    "hi",
+                    Path(td) / "missing.wav",
+                    cfg,
+                    runner=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="", stderr=""),
+                )
+            with self.assertRaises(DeviceError):
+                synthesize_speech(
+                    "hi",
+                    out_wav,
+                    cfg,
+                    runner=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="tts crash"),
+                )
+
+            # Whitespace-only stderr MUST fall back to stdout error message
+            with self.assertRaises(DeviceError) as ctx_out:
+                synthesize_speech(
+                    "hi",
+                    out_wav,
+                    cfg,
+                    runner=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="real stdout error\n", stderr="  \n"),
+                )
+            self.assertIn("real stdout error", str(ctx_out.exception))
+
+            # TimeoutExpired MUST NOT echo private DM text in the error message
+            secret_msg = "private-secret-dm-utterance"
+
+            def _timeout_run(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=95.0)
+
+            with self.assertRaises(DeviceError) as ctx_to:
+                synthesize_speech(secret_msg, out_wav, cfg, runner=_timeout_run)
+            self.assertNotIn(secret_msg, str(ctx_to.exception))
+            self.assertIn("timed out", str(ctx_to.exception))
+
+            # FileNotFoundError maps cleanly to DeviceError
+            def _missing_bin(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+                raise FileNotFoundError(cmd[0])
+
+            with self.assertRaises(DeviceError):
+                synthesize_speech("hi", out_wav, cfg, runner=_missing_bin)
+
+            # 0-byte output file rejected
+            empty_wav = Path(td) / "empty_out.wav"
+
+            def _empty_run(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+                empty_wav.write_bytes(b"")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with self.assertRaises(DeviceError):
+                synthesize_speech("hi", empty_wav, cfg, runner=_empty_run)
+
+            # Invalid tts_timeout_s (bool/NaN/<=0) and blank/dir out_path rejected upfront
+            for bad_timeout in (True, 0, -1.0, float("nan")):
+                with self.assertRaises(InvalidArgsError):
+                    synthesize_speech("hi", out_wav, AudioConfig(tts_cmd=["tts", "{text}", "{file}"], tts_timeout_s=bad_timeout), runner=_tts_run)  # type: ignore[arg-type]
+            with self.assertRaises(InvalidArgsError):
+                synthesize_speech("hi", "   ", cfg, runner=_tts_run)
+            with self.assertRaises(InvalidArgsError):
+                synthesize_speech("hi", Path(td), cfg, runner=_tts_run)
+
+            # Leading-dash text is preserved verbatim in argv list
+            seen.clear()
+            synthesize_speech("-5度好冷", out_wav, cfg, runner=_tts_run)
+            self.assertIn("-5度好冷", seen[0][0])
 
 
 if __name__ == "__main__":

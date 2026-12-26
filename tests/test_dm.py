@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 import wave
@@ -319,6 +320,209 @@ class DmFlowsTests(unittest.TestCase):
             self.assertEqual(drv.touch_events[-1][0], "up")
             self.assertGreater(drv.touch_events[-1][2], 1750)
             self.assertEqual(SentLog(cfg.paths.data_dir / "sent.jsonl").find_transcript("<USER_1>"), "测试语音")
+
+    def test_dm_voice_with_text_synthesizes_plays_logs_transcript_and_cleans_up_temp_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            wav = td_path / "existing.wav"
+            _write_wav(wav, 1.5)
+            cfg = Config(
+                device=DeviceConfig(serial="mock-01", lock_timeout=0, auto_sleep=False),
+                app=AppConfig(package="com.ss.android.ugc.aweme", selector_profile="v41"),
+                paths=PathsConfig(data_dir=td_path / "data", screenshot_dir=td_path / "shots"),
+                audio=AudioConfig(
+                    play_cmd=["paplay", "{file}"],
+                    tts_cmd=["my-tts", "--text", "{text}", "--out", "{file}", "--voice", "{voice}"],
+                    tts_timeout_s=60.0,
+                    tts_ext=".wav",
+                    hold_warmup_ms=1,
+                    hold_tail_ms=1,
+                ),
+            )
+            drv = _DmFakeDriver()
+            dev = AndroidDevice("mock-01", driver=drv)
+
+            # Must provide exactly one of audio_path or text (before touching device)
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg, self.profile, "<USER_1>", sleep_fn=lambda _: None)
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg, self.profile, "<USER_1>", wav, text="both", sleep_fn=lambda _: None)
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg, self.profile, "<USER_1>", "", text="both", sleep_fn=lambda _: None)
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg, self.profile, "<USER_1>", "", sleep_fn=lambda _: None)
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg, self.profile, "<USER_1>", wav, voice="preset1", sleep_fn=lambda _: None)
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg, self.profile, "<USER_1>", text="   ", sleep_fn=lambda _: None)
+            # Direct SDK caller with unsafe tts_ext MUST be rejected upfront before creating temp dir
+            bad_ext_cfg = Config(
+                device=cfg.device,
+                app=cfg.app,
+                paths=cfg.paths,
+                audio=AudioConfig(play_cmd=["paplay", "{file}"], tts_cmd=["my-tts", "{text}", "{file}"], tts_ext="/../../pwn.wav"),
+            )
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, bad_ext_cfg, self.profile, "<USER_1>", text="hello", sleep_fn=lambda _: None)
+            self.assertEqual(drv.clicks, [])
+
+            # Missing tts_cmd or play_cmd fails upfront before touching device
+            cfg_no_tts = _make_config(td_path, play_cmd=["paplay", "{file}"])
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg_no_tts, self.profile, "<USER_1>", text="hello", sleep_fn=lambda _: None)
+            cfg_no_play = Config(
+                device=cfg.device,
+                app=cfg.app,
+                paths=cfg.paths,
+                audio=AudioConfig(tts_cmd=["my-tts", "{text}", "{file}"], play_cmd=None),
+            )
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg_no_play, self.profile, "<USER_1>", text="hello", dry_run=False, sleep_fn=lambda _: None)
+
+            created_paths: list[Path] = []
+            seen_cmds: list[list[str]] = []
+
+            def _runner(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                seen_cmds.append(list(cmd))
+                if cmd[0] == "my-tts":
+                    out_p = Path(cmd[cmd.index("--out") + 1])
+                    _write_wav(out_p, 2.0)
+                    created_paths.append(out_p)
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            # --dry-run synthesizes, validates duration, slides up to cancel, and removes temp file
+            drv.xml_queue = [_chat_xml("&lt;USER_1&gt;", voice_mode=True)]
+            dres = dm_voice(
+                dev,
+                cfg,
+                self.profile,
+                "<USER_1>",
+                text="你好呀",
+                voice="preset1",
+                dry_run=True,
+                runner=_runner,
+                sleep_fn=lambda _: None,
+            )
+            self.assertTrue(dres["dry_run"])
+            self.assertTrue(dres["synthesized"])
+            self.assertEqual(dres["local_transcript"], "你好呀")
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertEqual(seen_cmds[0][0], "my-tts")
+            self.assertIn("preset1", seen_cmds[0])
+            self.assertFalse(created_paths[-1].exists())
+
+            # Real send synthesizes, plays temp file, logs text as local_transcript, and removes temp file
+            seen_cmds.clear()
+            drv.xml_queue = [
+                _chat_xml("&lt;USER_1&gt;", voice_mode=True),
+                _chat_xml("&lt;USER_1&gt;", voice_mode=True),
+            ]
+            sres = dm_voice(
+                dev,
+                cfg,
+                self.profile,
+                "<USER_1>",
+                text="晚安啦",
+                runner=_runner,
+                sleep_fn=lambda _: None,
+            )
+            self.assertTrue(sres["sent"])
+            self.assertTrue(sres["synthesized"])
+            self.assertEqual(sres["local_transcript"], "晚安啦")
+            self.assertEqual([c[0] for c in seen_cmds], ["my-tts", "paplay"])
+            self.assertFalse(created_paths[-1].exists())
+            self.assertEqual(SentLog(cfg.paths.data_dir / "sent.jsonl").find_transcript("<USER_1>"), "晚安啦")
+
+            # Explicit transcript overrides synthesized text, and whitespace-only transcript normalizes to None
+            drv.xml_queue = [
+                _chat_xml("&lt;USER_1&gt;", voice_mode=True),
+                _chat_xml("&lt;USER_1&gt;", voice_mode=True),
+            ]
+            sres2 = dm_voice(
+                dev,
+                cfg,
+                self.profile,
+                "<USER_1>",
+                text="晚安啦",
+                transcript="自定义备注",
+                runner=_runner,
+                sleep_fn=lambda _: None,
+            )
+            self.assertEqual(sres2["local_transcript"], "自定义备注")
+
+            # Temp dir MUST be cleaned up even when synthesized audio exceeds max_voice_sec OR play_cmd fails
+            def _too_long_runner(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                out_p = Path(cmd[cmd.index("--out") + 1])
+                _write_wav(out_p, 60.0)
+                created_paths.append(out_p)
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with self.assertRaises(InvalidArgsError):
+                dm_voice(dev, cfg, self.profile, "<USER_1>", text="太长", runner=_too_long_runner, sleep_fn=lambda _: None)
+            self.assertFalse(created_paths[-1].exists())
+
+            def _fail_play_runner(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                if cmd[0] == "my-tts":
+                    out_p = Path(cmd[cmd.index("--out") + 1])
+                    _write_wav(out_p, 1.5)
+                    created_paths.append(out_p)
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="sink offline")
+
+            drv.xml_queue = [_chat_xml("&lt;USER_1&gt;", voice_mode=True)]
+            with self.assertRaises(DeviceError):
+                dm_voice(dev, cfg, self.profile, "<USER_1>", text="失败清理", runner=_fail_play_runner, sleep_fn=lambda _: None)
+            self.assertFalse(created_paths[-1].exists())
+
+            # CLI rejects --audio + --text together AND succeeds on happy-path --text --voice --dry-run
+            drv_cli = _DmFakeDriver()
+            drv_cli.xml_queue = [_chat_xml("&lt;USER_1&gt;", voice_mode=True)]
+            out_s = io.StringIO()
+            err_s = io.StringIO()
+            rc_bad = run_cli(
+                ["dm", "voice", "<USER_1>", "--audio", str(wav), "--text", "both", "--dry-run", "--no-sleep"],
+                stdout=out_s,
+                stderr=err_s,
+                env={},
+                runtime_dir=td_path,
+                serial_resolver=lambda s: s or "mock-01",
+                device_factory=lambda s: AndroidDevice(s, driver=drv_cli),
+            )
+            self.assertEqual(rc_bad, 2)
+
+            # Happy-path CLI with a real executable python tts_cmd in config.yaml
+            tts_py = td_path / "mini_tts.py"
+            tts_py.write_text(
+                "import sys, wave\n"
+                "with wave.open(sys.argv[2], 'wb') as wf:\n"
+                "    wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(8000)\n"
+                "    wf.writeframes(b'\\x00\\x00' * 8000)\n",
+                encoding="utf-8",
+            )
+            cfg_yaml = td_path / "tts_cfg.yaml"
+            cfg_yaml.write_text(
+                f"audio:\n  tts_cmd: ['{sys.executable}', '{tts_py}', '{{text}}', '{{file}}', '{{voice}}']\n",
+                encoding="utf-8",
+            )
+            out_ok = io.StringIO()
+            err_ok = io.StringIO()
+            drv_cli2 = _DmFakeDriver()
+            drv_cli2.xml_queue = [_chat_xml("&lt;USER_1&gt;", voice_mode=True)]
+            rc_ok = run_cli(
+                ["--config", str(cfg_yaml), "dm", "voice", "<USER_1>", "--text", "你好", "--voice", "v1", "--dry-run", "--no-sleep"],
+                stdout=out_ok,
+                stderr=err_ok,
+                env={},
+                runtime_dir=td_path,
+                serial_resolver=lambda s: s or "mock-01",
+                device_factory=lambda s: AndroidDevice(s, driver=drv_cli2),
+            )
+            self.assertEqual(rc_ok, 0)
+            payload_ok = json.loads(out_ok.getvalue())
+            self.assertTrue(payload_ok["ok"])
+            self.assertEqual(payload_ok["code"], "DRY_RUN")
+            self.assertTrue(payload_ok["data"]["synthesized"])
+            self.assertEqual(payload_ok["data"]["local_transcript"], "你好")
 
     def test_dm_sticker_skips_add_tile_and_dm_image_scans_and_cleans_up_remote_file(self) -> None:
         sticker_panel_xml = (
