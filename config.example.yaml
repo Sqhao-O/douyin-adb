@@ -1,0 +1,36 @@
+# Copy to config.yaml (gitignored) or ~/.config/douyin-adb/config.yaml and customize.
+
+device:
+  # Leave null to auto-select the sole connected ADB device.
+  # Override via --serial or DOUYIN_ADB_SERIAL / ANDROID_SERIAL.
+  serial: null
+  # Default lock wait timeout in seconds (0 = fail fast with exit code 75).
+  lock_timeout: 0
+  # Auto sleep screen after mutating commands finish.
+  auto_sleep: true
+  # Battery temperature warning threshold in Celsius.
+  max_battery_temp_c: 39.0
+
+app:
+  package: "com.ss.android.ugc.aweme"
+  # Selector profile override (loaded on top of base.yaml).
+  selector_profile: "v41"
+
+paths:
+  # Null defaults to $XDG_DATA_HOME/douyin-adb (fallback ~/.local/share/douyin-adb).
+  # Relative paths are resolved against the directory containing config.yaml.
+  data_dir: null
+  screenshot_dir: null
+
+audio:
+  # Recommended: bidirectional 3.5mm USB soundcard + ground-loop isolator + CTIA attenuator cable.
+  # Use argument lists (never shell=True). `{file}` and `{duration}` are substituted safely.
+  play_cmd: ["paplay", "{file}"]
+  record_cmd: null
+  # Example record_cmd:
+  # record_cmd: ["arecord", "-D", "default", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", "{duration}", "{file}"]
+  asr_cmd: null
+  # Warmup / tail hold margins in milliseconds around voice playback.
+  hold_warmup_ms: 500
+  hold_tail_ms: 400
+  max_voice_sec: 58

@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install offline runtime (PyYAML + editable package without device driver)
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install "PyYAML>=6.0"
+          python3 -m pip install --no-deps -e .
+
+      - name: Architecture guard
+        run: python3 scripts/arch_guard.py
+
+      - name: PII & fixture privacy guard
+        run: python3 scripts/pii_check.py
+
+      - name: Bytecode compilation check
+        run: python3 -m compileall -q -f src scripts tests
+
+      - name: Offline unit tests
+        run: python3 -W error::ResourceWarning -m unittest discover -s tests -v

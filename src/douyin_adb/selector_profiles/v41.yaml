@@ -1,0 +1,5 @@
+# Minimal overrides for Douyin Android 41.x (verified baseline: 41.7.0).
+# Only put genuine version-specific deltas here; keep semantic rules in base.yaml.
+
+app_version: "41.7.0"
+extends: "base.yaml"
