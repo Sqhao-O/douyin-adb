@@ -418,6 +418,60 @@ class SanitizerTests(unittest.TestCase):
         self.assertEqual(s_feed.page, "feed")
         self.assertEqual(set(s_feed.bottom_nav.keys()), {"home", "friends", "shoot", "messages", "me"})
 
+    def test_m3_review_regressions_perm_overlay_fav_sanitizer_and_comments_scoping(self) -> None:
+        # 1. Android permission dialog window layered over Douyin is detected as benign_modal
+        perm_xml = (
+            '<hierarchy rotation="0">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.ImageView" content-desc="拍摄，按钮" bounds="[432,1790][648,1920]" />'
+            '</node>'
+            '<node package="com.android.packageinstaller" class="android.widget.FrameLayout" bounds="[120,600][960,1200]">'
+            '<node package="com.android.packageinstaller" class="android.widget.TextView" text="允许抖音获取此设备的位置信息吗？" bounds="[180,700][900,820]" />'
+            '<node package="com.android.packageinstaller" class="android.widget.Button" text="拒绝" clickable="true" bounds="[500,1000][700,1120]" />'
+            '</node></hierarchy>'
+        )
+        pstate = analyze_screen(perm_xml, self.profile)
+        self.assertEqual(pstate.page, "benign_modal")
+        self.assertEqual(pstate.benign_modal, "permission_prompt")
+        self.assertIsNotNone(pstate.dismiss_node)
+        self.assertEqual(pstate.dismiss_node.text, "拒绝")
+        # Sanitizer still strips com.android.packageinstaller completely!
+        self.assertNotIn("com.android.packageinstaller", sanitize_xml(perm_xml, self.profile))
+
+        # 2. Sanitizer preserves real v41 favorite content-desc "未选中，收藏2.9万，按钮"
+        fav_xml = (
+            '<hierarchy rotation="0">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.LinearLayout" '
+            'content-desc="未选中，收藏2.9万，按钮" bounds="[920,1291][1080,1463]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.LinearLayout" '
+            'content-desc="已选中，收藏34，按钮" bounds="[920,1291][1080,1463]" />'
+            '</hierarchy>'
+        )
+        san_fav = sanitize_xml(fav_xml, self.profile)
+        self.assertIn("未选中，收藏2.9万，按钮", san_fav)
+        self.assertIn("已选中，收藏34，按钮", san_fav)
+
+        # 3. Feed caption mentioning "期待你的评论" or search card "12条评论" MUST NOT hijack to comments_drawer
+        feed_cap_xml = (
+            '<hierarchy rotation="0">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.TextView" text="欢迎留言，期待你的评论！" bounds="[32,1400][780,1500]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.LinearLayout" content-desc="未点赞，喜欢120，按钮" bounds="[920,940][1080,1100]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.LinearLayout" content-desc="评论 957" bounds="[920,1120][1080,1280]" />'
+            '</node></hierarchy>'
+        )
+        self.assertEqual(analyze_screen(feed_cap_xml, self.profile).page, "feed")
+
+        search_card_xml = (
+            '<hierarchy rotation="0">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.EditText" text="猫" bounds="[120,80][860,160]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.TextView" text="搜索" bounds="[900,80][1040,160]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.TextView" text="12条评论" bounds="[40,600][300,660]" />'
+            '</node></hierarchy>'
+        )
+        self.assertEqual(analyze_screen(search_card_xml, self.profile).page, "search")
+
 
 if __name__ == "__main__":
     unittest.main()

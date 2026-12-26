@@ -411,6 +411,24 @@ class PagesGuardAndNavTests(unittest.TestCase):
         back_state = go_back(dev, self.profile, sleep_fn=lambda _: None)
         self.assertEqual(back_state.page, "feed")
 
+    def test_navigate_tab_falls_back_to_back_btn_when_press_back_is_ignored(self) -> None:
+        search_xml = (
+            '<hierarchy rotation="0">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]">'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.ImageView" content-desc="返回" clickable="true" bounds="[20,80][110,160]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.EditText" text="q" bounds="[120,80][860,160]" />'
+            '<node package="com.ss.android.ugc.aweme" class="android.widget.TextView" text="搜索" bounds="[900,80][1040,160]" />'
+            '</node></hierarchy>'
+        )
+        msg_xml = (FIXTURES / "messages_list.xml").read_text(encoding="utf-8")
+        drv = FakeU2Driver()
+        # press_back stays on search -> back_btn tap lands on messages
+        drv.xml_queue = [search_xml, search_xml, msg_xml]
+        dev = AndroidDevice("mock-01", driver=drv)
+        state = go_messages(dev, self.profile, sleep_fn=lambda _: None)
+        self.assertEqual(state.page, "messages")
+        self.assertTrue(any(20 <= x <= 110 and 80 <= y <= 160 for x, y in drv.clicks))
+
 
 if __name__ == "__main__":
     unittest.main()

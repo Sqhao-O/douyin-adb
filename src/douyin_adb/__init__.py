@@ -4,6 +4,18 @@ from .audio import play_audio, probe_audio_duration, record_audio, transcribe_au
 from .device import AndroidDevice, resolve_serial
 from .dm import dm_image, dm_list, dm_read, dm_sticker, dm_text, dm_voice, notify_list, open_chat
 from .doctor import run_doctor
+from .explore import parse_profile_info, parse_search_results, search_douyin, view_profile
+from .feed import (
+    comments_post,
+    comments_read,
+    engage,
+    feed_capture,
+    feed_info,
+    feed_next,
+    feed_tab,
+    parse_comments_list,
+    parse_feed_info,
+)
 from .pages import ensure_app_foreground, go_back, go_home, go_messages, guard_screen, navigate_tab
 from .parser import (
     ChatMessage,
@@ -56,14 +68,21 @@ __all__ = [
     "UiNode",
     "analyze_screen",
     "classify_page",
+    "comments_post",
+    "comments_read",
     "dm_image",
     "dm_list",
     "dm_read",
     "dm_sticker",
     "dm_text",
     "dm_voice",
+    "engage",
     "ensure_app_foreground",
     "extract_foreground_root",
+    "feed_capture",
+    "feed_info",
+    "feed_next",
+    "feed_tab",
     "go_back",
     "go_home",
     "go_messages",
@@ -75,7 +94,11 @@ __all__ = [
     "open_chat",
     "parse_chat_header",
     "parse_chat_messages",
+    "parse_comments_list",
     "parse_dm_list",
+    "parse_feed_info",
+    "parse_profile_info",
+    "parse_search_results",
     "parse_xml",
     "play_audio",
     "probe_audio_duration",
@@ -83,7 +106,9 @@ __all__ = [
     "resolve_serial",
     "run_doctor",
     "sanitize_xml",
+    "search_douyin",
     "transcribe_audio",
     "validate_voice_audio",
     "verify_chat_title",
+    "view_profile",
 ]

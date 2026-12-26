@@ -68,6 +68,9 @@ messages_tab:
 feed:
   live_keywords: ["点击进入直播间", "直播中", "进入直播间"]
   ad_keywords: ["广告", "查看详情", "立即下载"]
+  follow_btn:
+    - { by: desc, value: "关注", region: [0.8, 0.35, 1.0, 0.7] }
+    - { by: text, value: "关注", region: [0.8, 0.35, 1.0, 0.7] }
   like_btn:
     - { by: desc_contains, value: "点赞", region: [0.8, 0.4, 1.0, 0.85] }
     - { by: desc_contains, value: "喜欢", region: [0.8, 0.4, 1.0, 0.85] }
@@ -77,6 +80,9 @@ feed:
     - { by: desc_contains, value: "收藏", region: [0.8, 0.5, 1.0, 0.92] }
   share_btn:
     - { by: desc_contains, value: "分享", region: [0.8, 0.55, 1.0, 0.95] }
+  search_btn:
+    - { by: desc, value: "搜索", region: [0.75, 0.0, 1.0, 0.14] }
+    - { by: text, value: "搜索", region: [0.75, 0.0, 1.0, 0.14] }
 
 benign_modals:
   # Modals safe to auto-dismiss via guard_screen().
@@ -95,6 +101,15 @@ benign_modals:
   - name: "splash_skip"
     match_any: ["跳过广告"]
     dismiss: [{ by: text_contains, value: "跳过" }]
+  - name: "permission_prompt"
+    match_any: ["允许抖音获取", "允许“抖音”", "获取此设备的位置信息", "访问您的通讯录"]
+    dismiss:
+      - { by: text, value: "拒绝", class: "android.widget.Button" }
+      - { by: text, value: "不允许", class: "android.widget.Button" }
+      - { by: text, value: "禁止", class: "android.widget.Button" }
+      - { by: text, value: "拒绝" }
+      - { by: text, value: "不允许" }
+      - { by: text, value: "禁止" }
 
 risk_signals:
   # Any match MUST immediately halt automation with exit code 3 (RISK_DETECTED).

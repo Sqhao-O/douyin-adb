@@ -17,6 +17,8 @@ from . import __version__
 from .device import AndroidDevice, resolve_serial
 from .dm import dm_image, dm_list, dm_read, dm_sticker, dm_text, dm_voice, notify_list
 from .doctor import run_doctor
+from .explore import search_douyin, view_profile
+from .feed import comments_post, comments_read, engage, feed_capture, feed_info, feed_next, feed_tab
 from .parser import analyze_screen, sanitize_xml
 from .runtime import (
     EXIT_ERROR,
@@ -145,6 +147,68 @@ def build_parser() -> argparse.ArgumentParser:
     _add_global_flags(p_notify_list, is_subparser=True)
     p_notify_list.add_argument("--limit", type=int, default=20, help="Max notifications to return")
 
+    # feed
+    p_feed = sub.add_parser("feed", help="Feed navigation, video metadata, and multimodal capture")
+    _add_global_flags(p_feed, is_subparser=True)
+    feed_sub = p_feed.add_subparsers(dest="feed_command", required=True)
+
+    p_ftab = feed_sub.add_parser("tab", help="Switch feed tab (recommend|follow|friends)")
+    _add_global_flags(p_ftab, is_subparser=True)
+    p_ftab.add_argument("tab", choices=("recommend", "follow", "friends"), help="Target feed tab")
+
+    p_finfo = feed_sub.add_parser("info", help="Read current visible video metadata")
+    _add_global_flags(p_finfo, is_subparser=True)
+
+    p_fnext = feed_sub.add_parser("next", help="Swipe to next feed video")
+    _add_global_flags(p_fnext, is_subparser=True)
+    p_fnext.add_argument("--no-skip-live", action="store_true", help="Do not auto-skip live streams")
+    p_fnext.add_argument("--no-skip-ad", action="store_true", help="Do not auto-skip ads")
+
+    p_fcap = feed_sub.add_parser("capture", help="Capture keyframe grid (and optional audio/ASR)")
+    _add_global_flags(p_fcap, is_subparser=True)
+    p_fcap.add_argument("--frames", type=int, default=4, help="Number of frames (1-6)")
+    p_fcap.add_argument("--interval", type=float, default=1.0, help="Seconds between frames")
+    p_fcap.add_argument("--audio-sec", type=float, default=0.0, help="Optional audio recording seconds")
+    p_fcap.add_argument("--out", default=None, help="Output image path")
+
+    # comments
+    p_comm = sub.add_parser("comments", help="Read or post comments on current video")
+    _add_global_flags(p_comm, is_subparser=True)
+    comm_sub = p_comm.add_subparsers(dest="comments_command", required=True)
+
+    p_cread = comm_sub.add_parser("read", help="Read comments drawer and auto-close")
+    _add_global_flags(p_cread, is_subparser=True)
+    p_cread.add_argument("--limit", type=int, default=15, help="Max comments to return")
+
+    p_cpost = comm_sub.add_parser("post", help="Post a comment or reply")
+    _add_global_flags(p_cpost, is_subparser=True)
+    p_cpost.add_argument("text", help="Comment text")
+    p_cpost.add_argument("--reply", type=int, default=None, help="Optional comment index to reply to")
+    p_cpost.add_argument("--dry-run", action="store_true", help="Locate input without posting")
+
+    # engage
+    p_eng = sub.add_parser("engage", help="Idempotent like/favorite/follow/share on current video")
+    _add_global_flags(p_eng, is_subparser=True)
+    p_eng.add_argument("--like", action="store_true", help="Like current video if not already liked")
+    p_eng.add_argument("--favorite", action="store_true", help="Favorite current video if not already favorited")
+    p_eng.add_argument("--follow", action="store_true", help="Follow creator if not already followed")
+    p_eng.add_argument("--share", default=None, help="Share current video to an exact friend/group name")
+    p_eng.add_argument("--dry-run", action="store_true", help="Inspect current state without clicking")
+
+    # search
+    p_search = sub.add_parser("search", help="In-app Douyin search")
+    _add_global_flags(p_search, is_subparser=True)
+    p_search.add_argument("query", help="Search query text")
+    p_search.add_argument("--tab", choices=("all", "video", "user"), default="all", help="Result tab")
+    p_search.add_argument("--limit", type=int, default=10, help="Max results")
+    p_search.add_argument("--open", dest="open_index", type=int, default=None, help="Open result at index")
+
+    # profile
+    p_prof = sub.add_parser("profile", help="Inspect own or another user's profile")
+    _add_global_flags(p_prof, is_subparser=True)
+    p_prof.add_argument("target", nargs="?", default="self", help="'self' or target username")
+    p_prof.add_argument("--limit", type=int, default=10, help="Max recent works to list")
+
     # device
     p_dev = sub.add_parser("device", help="Device screen and status controls")
     _add_global_flags(p_dev, is_subparser=True)
@@ -193,7 +257,7 @@ def _write_envelope(
 
 def _cmd_label(ns: argparse.Namespace) -> str:
     parts = [str(ns.command)]
-    for attr in ("ui_command", "device_command", "dm_command", "notify_command"):
+    for attr in ("ui_command", "device_command", "dm_command", "notify_command", "feed_command", "comments_command"):
         if getattr(ns, attr, None):
             parts.append(str(getattr(ns, attr)))
     return " ".join(parts)
@@ -280,6 +344,68 @@ def _dispatch(
 
     if ns.command == "notify" and ns.notify_command == "list":
         return notify_list(device, config, profile, limit=ns.limit), "notifications"
+
+    if ns.command == "feed":
+        if ns.feed_command == "tab":
+            res = feed_tab(device, config, profile, ns.tab)
+            return res, res.get("page", "feed")
+        if ns.feed_command == "info":
+            return feed_info(device, config, profile), "feed"
+        if ns.feed_command == "next":
+            return (
+                feed_next(
+                    device,
+                    config,
+                    profile,
+                    skip_live=not ns.no_skip_live,
+                    skip_ad=not ns.no_skip_ad,
+                ),
+                "feed",
+            )
+        if ns.feed_command == "capture":
+            return (
+                feed_capture(
+                    device,
+                    config,
+                    profile,
+                    frames=ns.frames,
+                    interval_s=ns.interval,
+                    audio_sec=ns.audio_sec,
+                    out_path=ns.out,
+                ),
+                "feed",
+            )
+
+    if ns.command == "comments":
+        if ns.comments_command == "read":
+            return comments_read(device, config, profile, limit=ns.limit), "comments_drawer"
+        if ns.comments_command == "post":
+            return (
+                comments_post(device, config, profile, ns.text, reply_index=ns.reply, dry_run=ns.dry_run),
+                "comments_drawer",
+            )
+
+    if ns.command == "engage":
+        return (
+            engage(
+                device,
+                config,
+                profile,
+                like=ns.like,
+                favorite=ns.favorite,
+                follow=ns.follow,
+                share_to=ns.share,
+                dry_run=ns.dry_run,
+            ),
+            "feed",
+        )
+
+    if ns.command == "search":
+        res = search_douyin(device, config, profile, ns.query, tab=ns.tab, limit=ns.limit, open_index=ns.open_index)
+        return res, res.get("opened_page") or "search"
+
+    if ns.command == "profile":
+        return view_profile(device, config, profile, ns.target, limit=ns.limit), "profile"
 
     if ns.command == "device":
         if ns.device_command == "status":

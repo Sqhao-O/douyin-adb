@@ -110,9 +110,16 @@ def navigate_tab(
     for _ in range(max_back):
         if tab in state.bottom_nav:
             break
+        prev_page = state.page
         device.press_back()
-        sleep_fn(0.4)
+        sleep_fn(0.5)
         state = guard_screen(device, profile, screenshot_dir=screenshot_dir, sleep_fn=sleep_fn)
+        if state.page == prev_page and tab not in state.bottom_nav:
+            back_btn = profile.find_first(state.fg_root, "chat_room.back_btn", state.screen_size)
+            if back_btn is not None:
+                device.tap_bounds(back_btn.bounds)
+                sleep_fn(0.5)
+                state = guard_screen(device, profile, screenshot_dir=screenshot_dir, sleep_fn=sleep_fn)
         if target_page and state.page == target_page and state.bottom_nav:
             return state
 

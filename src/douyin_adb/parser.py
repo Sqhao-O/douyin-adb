@@ -22,10 +22,10 @@ _VOICE_BUBBLE_RE = re.compile(r"^(\d+)\s*秒的语音消息(?:[,，]\s*按钮)?$
 _UNREAD_TEXT_RE = re.compile(r"^(?:未读(\d+)条消息|(\d+)条未读)$")
 _UNREAD_SEARCH_RE = re.compile(r"未读(\d+)条消息|(\d+)条未读")
 _AVATAR_RE = re.compile(r"^(.+)的头像$")
-_COMMENTS_HEADER_RE = re.compile(r"^\d{1,6}(?:\.\d+)?[万wW]?\s*条评论$")
+_COMMENTS_HEADER_RE = re.compile(r"^(?:\d{1,6}(?:\.\d+)?[万wW]?\s*条评论|评论\s*\d{1,6}(?:\.\d+)?[万wW]?)$")
 _GROUP_TITLE_RE = re.compile(r"^(.+?)\s*[\(（](\d{1,4})[\)）]$")
 _FEED_ACTION_DESC_RE = re.compile(
-    r"^(?:未)?(?:点赞|喜欢|评论|收藏|分享)(?:[,，]?(?:已选中|未选中|喜欢|点赞|评论|收藏|分享))*"
+    r"^(?:(?:未选中|已选中|未|已)[,，]?)?(?:点赞|喜欢|评论|收藏|分享)(?:[,，]?(?:已选中|未选中|喜欢|点赞|评论|收藏|分享))*"
     r"\s*\d{0,6}(?:\.\d+)?[万wW]?(?:[,，]?\s*按钮)?$"
 )
 _HEADER_SUBTITLE_RE = re.compile(
@@ -40,7 +40,7 @@ _QUICK_ACTION_LABELS = frozenset(
 )
 _RECEIPT_LABELS = frozenset({"已读", "未读", "已送达", "全部已读"})
 _READ_COUNT_RE = re.compile(r"^\d{1,3}人已读$")
-_COMMENT_INPUT_HINTS = ("善语结善缘", "发条评论", "有爱评论", "留下你的精彩评论")
+_COMMENT_INPUT_HINTS = ("善语结善缘", "发条评论", "有爱评论", "留下你的精彩评论", "期待你的评论")
 _EXTRA_UI_LITERALS = frozenset(
     {
         "首页", "朋友", "消息", "我", "推荐", "关注", "粉丝", "获赞", "编辑资料",
@@ -229,6 +229,16 @@ def _is_fullscreen(bounds: Bounds, width: int, height: int) -> bool:
     return not bounds.is_empty and bounds.width >= 0.85 * width and bounds.height >= 0.70 * height
 
 
+_PERMISSION_DIALOG_PKGS = frozenset(
+    {
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+    }
+)
+
+
 def extract_foreground_root(
     root: UiNode,
     screen_size: tuple[int, int],
@@ -241,6 +251,11 @@ def extract_foreground_root(
     window_overlays: list[UiNode] = []
 
     if root.tag == "hierarchy" and root.children:
+        perm_windows = [
+            ch for ch in root.children
+            if (ch.package in _PERMISSION_DIALOG_PKGS or any(ch_n.package in _PERMISSION_DIALOG_PKGS for ch_n in ch.iter_nodes()))
+            and _has_meaningful_content(ch)
+        ]
         pkg_windows = [
             ch for ch in root.children
             if ch.package == package or (not ch.package and _contains_package(ch, package))
@@ -258,10 +273,20 @@ def extract_foreground_root(
                 w for w in pool[fs_win_idx + 1 :] if not w.bounds.is_empty and _has_meaningful_content(w)
             ]
         else:
-            for win in reversed(pool):
-                if _has_meaningful_content(win):
-                    target = win
-                    break
+            non_empty = [
+                (i, w) for i, w in enumerate(pool) if not w.bounds.is_empty and _has_meaningful_content(w)
+            ]
+            if non_empty:
+                best_idx, target = max(
+                    non_empty,
+                    key=lambda pair: (pair[1].bounds.width * pair[1].bounds.height, pair[0]),
+                )
+                window_overlays = [
+                    w for i, w in non_empty if i > best_idx
+                ]
+        for pw in perm_windows:
+            if pw is not target and pw not in window_overlays:
+                window_overlays.append(pw)
 
     content_node = next(
         (n for n in target.iter_nodes() if n.resource_id == "android:id/content" and not n.bounds.is_empty),
@@ -376,14 +401,7 @@ def classify_page(
     ):
         return "chat_room"
 
-    if any(
-        _COMMENTS_HEADER_RE.match(n.text.strip())
-        or _COMMENTS_HEADER_RE.match(n.content_desc.strip())
-        or any(hint in n.text or hint in n.content_desc for hint in _COMMENT_INPUT_HINTS)
-        for n in visible
-    ):
-        return "comments_drawer"
-
+    # Check search before comments_drawer so search cards with "N条评论" don't hijack search pages.
     has_top_edit = any(
         n.class_name.endswith("EditText") and n.bounds.center[1] < 0.14 * height for n in visible
     )
@@ -395,6 +413,23 @@ def classify_page(
     )
     if has_top_edit and has_top_search:
         return "search"
+
+    # Comments drawer: exclude right-rail feed buttons and non-input captions.
+    has_comment_header = any(
+        n.bounds.center[0] < 0.80 * width
+        and (
+            _COMMENTS_HEADER_RE.match(n.text.strip())
+            or _COMMENTS_HEADER_RE.match(n.content_desc.strip())
+        )
+        for n in visible
+    )
+    has_comment_input = any(
+        (n.class_name.endswith("EditText") or (n.clickable and n.bounds.center[1] >= 0.70 * height))
+        and any(hint in n.text or hint in n.content_desc for hint in _COMMENT_INPUT_HINTS)
+        for n in visible
+    )
+    if has_comment_header or has_comment_input:
+        return "comments_drawer"
 
     texts = {n.text.strip() for n in visible if n.text.strip()}
     if ("获赞" in texts and ("关注" in texts or "粉丝" in texts)) or "编辑资料" in texts:

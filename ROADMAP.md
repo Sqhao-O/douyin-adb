@@ -85,20 +85,20 @@
 
 ---
 
-## M3：刷流、多模态看视频、评论、搜索与主页
+## M3：刷流、多模态看视频、评论、搜索与主页（已完成）
 
-### [ ] M3-1 `feed.py` 核心刷流与采集：`feed tab`、`feed info`、`feed next`、`feed capture`
+### [x] M3-1 `feed.py` 核心刷流与采集：`feed tab`、`feed info`、`feed next`、`feed capture`
 - **目标文件**：`src/douyin_adb/feed.py`、`tests/test_feed.py`
 - **交付要求**：支持 `feed tab recommend|follow|friends` 切换推荐/关注/朋友流；`VerticalViewPager` 视口裁剪解析作者/文案/计数/已赞已藏/直播/广告/图文标记；`feed next` 默认自动跳过直播与广告（支持 `--no-skip-live`/`--no-skip-ad`）；`feed capture` 间隔截 3–4 帧拼 `<150KB` 网格图（可选 Pillow）及可选原声录制。
 
-### [ ] M3-2 `feed.py` 评论与互动：`comments read/post`、`engage`
+### [x] M3-2 `feed.py` 评论与互动：`comments read/post`、`engage`
 - **交付要求**：打开/读取/收起评论抽屉；支持发评与回复指定序号评论；支持 `--like`/`--favorite`/`--follow`/`--share`（先读状态防重复取消，全部支持 `--dry-run`）。
 
-### [ ] M3-3 `explore.py`：站内搜索与主页（`search`、`profile`）
+### [x] M3-3 `explore.py`：站内搜索与主页（`search`、`profile`）
 - **目标文件**：`src/douyin_adb/explore.py`、`tests/test_explore.py`
 - **交付要求**：综合/视频/用户搜索与结果结构化提取；查看本人或他人主页简介、数据与近期作品列表。
 
-### [ ] M3-4 M3 集成验收与子 Agent 审查
+### [x] M3-4 M3 集成验收与子 Agent 审查
 - **验收**：离线夹具单测全绿 + 真机只读/`--dry-run` 验收 + **独立子 Agent 审查 M3**。
 
 ---
