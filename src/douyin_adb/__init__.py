@@ -1,6 +1,8 @@
 """douyin-adb: lightweight Android ADB automation CLI & AI Agent toolkit for Douyin."""
 
+from .audio import play_audio, probe_audio_duration, record_audio, transcribe_audio, validate_voice_audio
 from .device import AndroidDevice, resolve_serial
+from .dm import dm_image, dm_list, dm_read, dm_sticker, dm_text, dm_voice, notify_list, open_chat
 from .doctor import run_doctor
 from .pages import ensure_app_foreground, go_back, go_home, go_messages, guard_screen, navigate_tab
 from .parser import (
@@ -54,6 +56,12 @@ __all__ = [
     "UiNode",
     "analyze_screen",
     "classify_page",
+    "dm_image",
+    "dm_list",
+    "dm_read",
+    "dm_sticker",
+    "dm_text",
+    "dm_voice",
     "ensure_app_foreground",
     "extract_foreground_root",
     "go_back",
@@ -63,12 +71,19 @@ __all__ = [
     "load_config",
     "load_profile",
     "navigate_tab",
+    "notify_list",
+    "open_chat",
     "parse_chat_header",
     "parse_chat_messages",
     "parse_dm_list",
     "parse_xml",
+    "play_audio",
+    "probe_audio_duration",
+    "record_audio",
     "resolve_serial",
     "run_doctor",
     "sanitize_xml",
+    "transcribe_audio",
+    "validate_voice_audio",
     "verify_chat_title",
 ]

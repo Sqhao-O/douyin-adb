@@ -8,6 +8,7 @@ import random
 import re
 import struct
 import time
+import urllib.parse
 import zlib
 from collections.abc import Callable, Collection
 from pathlib import Path
@@ -313,6 +314,7 @@ class AndroidDevice:
             self._u2.touch.move(cur_x, ny)
             cur_y = ny
             time.sleep(0.03)
+        time.sleep(0.15)
         return cur_y
 
     def hold_gesture(
@@ -325,10 +327,18 @@ class AndroidDevice:
         tail_ms: int = 400,
         cancel_slide_up: bool = False,
         cancel_on_error: bool = True,
-        slide_distance_px: int = 260,
+        slide_distance_px: int | None = None,
     ) -> None:
         """Press-and-hold gesture: slides up to cancel on error/dry-run and always runs touch.up."""
         cur_x, cur_y = int(x), int(y)
+        if slide_distance_px is None:
+            try:
+                _, h = self.window_size()
+                dist = max(360, int(h * 0.25))
+            except Exception:
+                dist = 360
+        else:
+            dist = abs(int(slide_distance_px))
         try:
             self._u2.touch.down(cur_x, cur_y)
         except Exception as exc:
@@ -342,11 +352,11 @@ class AndroidDevice:
             if tail_ms > 0:
                 time.sleep(tail_ms / 1000.0)
             if cancel_slide_up:
-                cur_y = self._slide_up(cur_x, cur_y, slide_distance_px)
+                cur_y = self._slide_up(cur_x, cur_y, dist)
         except BaseException:
             if cancel_on_error:
                 try:
-                    cur_y = self._slide_up(cur_x, cur_y, slide_distance_px)
+                    cur_y = self._slide_up(cur_x, cur_y, dist)
                 except Exception as exc:
                     logger.warning("Failed to slide-up cancel hold gesture: %s", exc)
             raise
@@ -426,6 +436,96 @@ class AndroidDevice:
             self._u2.app_start(package)
         except Exception as exc:
             raise DeviceError(f"Failed to launch {package}: {exc}") from exc
+
+    @staticmethod
+    def _canonical_remote_path(remote_path: str) -> str:
+        return (
+            "/storage/emulated/0/" + remote_path[len("/sdcard/") :]
+            if remote_path.startswith("/sdcard/")
+            else remote_path
+        )
+
+    def push_file(self, local_path: str | Path, remote_path: str) -> int:
+        """Push a local file to device and verify remote byte size matches."""
+        src = Path(local_path).expanduser().resolve()
+        if not src.is_file():
+            raise DeviceError(f"Local file not found: {src}")
+        canonical = self._canonical_remote_path(remote_path)
+        expected_size = src.stat().st_size
+        remote_dir = canonical.rsplit("/", 1)[0] if "/" in canonical else ""
+        if remote_dir:
+            self.shell(["mkdir", "-p", remote_dir])
+        try:
+            self._u2.push(str(src), canonical)
+        except Exception as exc:
+            self.remove_remote_file(canonical)
+            raise DeviceError(f"ADB push failed ({src} -> {canonical}): {exc}") from exc
+        stat_out = self.shell(["stat", "-c", "%s", canonical]).strip()
+        try:
+            actual_size = int(stat_out.splitlines()[0].strip())
+        except (ValueError, IndexError):
+            actual_size = -1
+        if actual_size != expected_size:
+            self.remove_remote_file(canonical)
+            raise DeviceError(
+                f"Remote file size mismatch after push ({actual_size} != {expected_size}) for {canonical}"
+            )
+        return expected_size
+
+    def scan_media_file(self, remote_path: str, *, timeout_s: float = 6.0) -> bool:
+        """Refresh mtime, trigger MediaScanner broadcast, and poll MediaStore until indexed."""
+        canonical = self._canonical_remote_path(remote_path)
+        file_uri = "file://" + urllib.parse.quote(canonical, safe="/")
+        self.shell(["touch", canonical])
+        self.shell(
+            [
+                "am",
+                "broadcast",
+                "-a",
+                "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                "-d",
+                file_uri,
+            ]
+        )
+        escaped = canonical.replace("'", "''")
+        deadline = time.monotonic() + max(0.5, float(timeout_s))
+        while True:
+            out = self.shell(
+                [
+                    "content",
+                    "query",
+                    "--uri",
+                    "content://media/external/images/media",
+                    "--projection",
+                    "_id:_data",
+                    "--where",
+                    f"_data='{escaped}'",
+                ]
+            )
+            if canonical in out and "Row:" in out:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.35)
+
+    def remove_remote_file(self, remote_path: str) -> None:
+        """Delete a temporary remote file and notify MediaScanner so stale thumbnails disappear."""
+        canonical = self._canonical_remote_path(remote_path)
+        file_uri = "file://" + urllib.parse.quote(canonical, safe="/")
+        try:
+            self.shell(["rm", "-f", canonical])
+            self.shell(
+                [
+                    "am",
+                    "broadcast",
+                    "-a",
+                    "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                    "-d",
+                    file_uri,
+                ]
+            )
+        except Exception as exc:
+            logger.warning("Failed to remove remote temp file %s: %s", canonical, exc)
 
     def battery_info(self) -> dict[str, Any]:
         out = self.shell(["dumpsys", "battery"])

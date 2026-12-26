@@ -35,13 +35,23 @@ chat_room:
     - { by: id, value: "com.ss.android.ugc.aweme:id/microphone_btn_new" }
     - { by: text_regex, value: "^按住\\s*说话$" }
   switch_to_text_btn:
-    - { by: desc, value: "文本", region: [0.0, 0.85, 1.0, 1.0] }
+    - { by: desc, value: "文本", region: [0.0, 0.35, 1.0, 1.0] }
   switch_to_voice_btn:
-    - { by: desc, value: "语音", region: [0.0, 0.85, 1.0, 1.0] }
+    - { by: desc, value: "语音", region: [0.0, 0.35, 1.0, 1.0] }
   emoji_btn:
-    - { by: desc, value: "表情", region: [0.65, 0.85, 1.0, 1.0] }
+    - { by: desc, value: "表情", region: [0.60, 0.35, 1.0, 1.0] }
   more_panel_btn:
-    - { by: desc, value: "更多面板", region: [0.75, 0.85, 1.0, 1.0] }
+    - { by: desc, value: "更多面板", region: [0.75, 0.35, 1.0, 1.0] }
+  sticker_fav_tab:
+    - { by: desc_contains, value: "收藏", region: [0.0, 0.40, 1.0, 1.0] }
+    - { by: text_contains, value: "收藏", region: [0.0, 0.40, 1.0, 1.0] }
+  gallery_btn:
+    - { by: text, value: "相册", region: [0.0, 0.45, 1.0, 1.0] }
+    - { by: desc, value: "相册", region: [0.0, 0.45, 1.0, 1.0] }
+    - { by: text, value: "图片", region: [0.0, 0.45, 1.0, 1.0] }
+  gallery_send_btn:
+    - { by: text_regex, value: "^发送(?:\\(\\d+\\))?$", region: [0.55, 0.80, 1.0, 1.0] }
+    - { by: desc_regex, value: "^发送(?:\\(\\d+\\))?$", region: [0.55, 0.80, 1.0, 1.0] }
   voice_bubble_desc_regex: "^(\\d+)\\s*秒的语音消息"
   avatar_desc_regex: "^(.+)的头像$"
 

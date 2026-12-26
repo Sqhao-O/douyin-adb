@@ -15,6 +15,7 @@ from typing import Any, TextIO
 
 from . import __version__
 from .device import AndroidDevice, resolve_serial
+from .dm import dm_image, dm_list, dm_read, dm_sticker, dm_text, dm_voice, notify_list
 from .doctor import run_doctor
 from .parser import analyze_screen, sanitize_xml
 from .runtime import (
@@ -97,6 +98,53 @@ def build_parser() -> argparse.ArgumentParser:
     _add_global_flags(p_shot, is_subparser=True)
     p_shot.add_argument("--out", help="Destination PNG file path")
 
+    # dm
+    p_dm = sub.add_parser("dm", help="Direct messages: list, read, text, voice, sticker, image")
+    _add_global_flags(p_dm, is_subparser=True)
+    dm_sub = p_dm.add_subparsers(dest="dm_command", required=True)
+
+    p_dm_list = dm_sub.add_parser("list", help="List conversations on Messages tab")
+    _add_global_flags(p_dm_list, is_subparser=True)
+    p_dm_list.add_argument("--limit", type=int, default=20, help="Max conversations to return")
+
+    p_dm_read = dm_sub.add_parser("read", help="Read recent messages from an exact conversation")
+    _add_global_flags(p_dm_read, is_subparser=True)
+    p_dm_read.add_argument("target", help="Exact friend or group chat name")
+    p_dm_read.add_argument("--limit", type=int, default=20, help="Max messages to return")
+
+    p_dm_text = dm_sub.add_parser("text", help="Send a text DM")
+    _add_global_flags(p_dm_text, is_subparser=True)
+    p_dm_text.add_argument("target", help="Exact friend or group chat name")
+    p_dm_text.add_argument("text", help="Message text to send")
+    p_dm_text.add_argument("--dry-run", action="store_true", help="Verify room/input without sending")
+
+    p_dm_voice = dm_sub.add_parser("voice", help="Send a native voice bubble via play_cmd")
+    _add_global_flags(p_dm_voice, is_subparser=True)
+    p_dm_voice.add_argument("target", help="Exact friend or group chat name")
+    p_dm_voice.add_argument("--audio", required=True, help="Local WAV/MP3 audio file (<58s)")
+    p_dm_voice.add_argument("--transcript", default=None, help="Optional transcript saved to sent.jsonl")
+    p_dm_voice.add_argument("--dry-run", action="store_true", help="Hold mic and slide up to cancel")
+
+    p_dm_sticker = dm_sub.add_parser("sticker", help="Send a favorite sticker")
+    _add_global_flags(p_dm_sticker, is_subparser=True)
+    p_dm_sticker.add_argument("target", help="Exact friend or group chat name")
+    p_dm_sticker.add_argument("--index", type=int, default=0, help="Sticker index (after skipping '+' tile)")
+    p_dm_sticker.add_argument("--dry-run", action="store_true", help="Locate sticker without sending")
+
+    p_dm_image = dm_sub.add_parser("image", help="Send a local image via gallery picker")
+    _add_global_flags(p_dm_image, is_subparser=True)
+    p_dm_image.add_argument("target", help="Exact friend or group chat name")
+    p_dm_image.add_argument("file", help="Local image file path")
+    p_dm_image.add_argument("--dry-run", action="store_true", help="Push/scan and locate tile without sending")
+
+    # notify
+    p_notify = sub.add_parser("notify", help="Interaction notifications inside Messages tab")
+    _add_global_flags(p_notify, is_subparser=True)
+    notify_sub = p_notify.add_subparsers(dest="notify_command", required=True)
+    p_notify_list = notify_sub.add_parser("list", help="List recent interaction notifications")
+    _add_global_flags(p_notify_list, is_subparser=True)
+    p_notify_list.add_argument("--limit", type=int, default=20, help="Max notifications to return")
+
     # device
     p_dev = sub.add_parser("device", help="Device screen and status controls")
     _add_global_flags(p_dev, is_subparser=True)
@@ -145,11 +193,14 @@ def _write_envelope(
 
 def _cmd_label(ns: argparse.Namespace) -> str:
     parts = [str(ns.command)]
-    if getattr(ns, "ui_command", None):
-        parts.append(str(ns.ui_command))
-    if getattr(ns, "device_command", None):
-        parts.append(str(ns.device_command))
+    for attr in ("ui_command", "device_command", "dm_command", "notify_command"):
+        if getattr(ns, attr, None):
+            parts.append(str(getattr(ns, attr)))
     return " ".join(parts)
+
+
+def _should_auto_sleep_cmd(ns: argparse.Namespace) -> bool:
+    return ns.command in {"dm", "notify", "feed", "comments", "engage", "search", "profile"}
 
 
 def _dispatch(
@@ -201,6 +252,34 @@ def _dispatch(
                 out_path = (config.paths.screenshot_dir / f"screenshot_{ts}.png").resolve()
             png_bytes = device.screenshot(out_path=out_path)
             return ({"out": str(out_path), "bytes": len(png_bytes)}, None)
+
+    if ns.command == "dm":
+        if ns.dm_command == "list":
+            return dm_list(device, config, profile, limit=ns.limit), "messages"
+        if ns.dm_command == "read":
+            return dm_read(device, config, profile, ns.target, limit=ns.limit), "chat_room"
+        if ns.dm_command == "text":
+            return dm_text(device, config, profile, ns.target, ns.text, dry_run=ns.dry_run), "chat_room"
+        if ns.dm_command == "voice":
+            return (
+                dm_voice(
+                    device,
+                    config,
+                    profile,
+                    ns.target,
+                    ns.audio,
+                    transcript=ns.transcript,
+                    dry_run=ns.dry_run,
+                ),
+                "chat_room",
+            )
+        if ns.dm_command == "sticker":
+            return dm_sticker(device, config, profile, ns.target, index=ns.index, dry_run=ns.dry_run), "chat_room"
+        if ns.dm_command == "image":
+            return dm_image(device, config, profile, ns.target, ns.file, dry_run=ns.dry_run), "chat_room"
+
+    if ns.command == "notify" and ns.notify_command == "list":
+        return notify_list(device, config, profile, limit=ns.limit), "notifications"
 
     if ns.command == "device":
         if ns.device_command == "status":
@@ -303,13 +382,22 @@ def run_cli(
             runtime_dir=runtime_dir,
         ):
             device = device_factory(serial)
-            data, page = _dispatch(ns, config, device)
+            should_sleep = config.device.auto_sleep and _should_auto_sleep_cmd(ns)
+            try:
+                data, page = _dispatch(ns, config, device)
+            finally:
+                if should_sleep:
+                    try:
+                        device.sleep_screen()
+                    except Exception as exc:
+                        pkg_logger.warning("Failed to auto-sleep screen: %s", exc)
 
         elapsed_ms = round((time.monotonic() - t0) * 1000)
+        code_str = "DRY_RUN" if isinstance(data, dict) and data.get("dry_run") else "OK"
         _write_envelope(
             out_stream,
             ok=True,
-            code="OK",
+            code=code_str,
             data=data,
             error=None,
             device=serial,

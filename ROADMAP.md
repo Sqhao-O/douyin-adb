@@ -60,27 +60,27 @@
 
 ---
 
-## M2：私信全闭环与通知（取代网页版私信）
+## M2：私信全闭环与通知（已完成）
 
-### [ ] M2-1 `audio.py`：可插拔音频播放/录制 Hook
+### [x] M2-1 `audio.py`：可插拔音频播放/录制 Hook
 - **目标文件**：`src/douyin_adb/audio.py`、`tests/test_audio.py`
 - **交付要求**：校验本地音频时长（`< 58s`，支持 WAV/MP3），按配置执行 `play_cmd` / `record_cmd` / `asr_cmd`（`shell=False` 模板参数替换）。
 
-### [ ] M2-2 `dm.py` 只读与导航：`dm list`、`dm read`、`notify list`
+### [x] M2-2 `dm.py` 只读与导航：`dm list`、`dm read`、`notify list`
 - **目标文件**：`src/douyin_adb/dm.py`、`tests/test_dm.py`
 - **交付要求**：支持列表安全区点击或顶部搜索直达目标会话、进房顶栏精确核验、返回结构化消息列表（自动合并 `sent.jsonl` 中的 `local_transcript`）、支持 `notify list` 读互动消息。
 
-### [ ] M2-3 `dm.py` 文字与语音发送：`dm text`、`dm voice`
+### [x] M2-3 `dm.py` 文字与语音发送：`dm text`、`dm voice`
 - **交付要求**：
   - `dm text`：语音态自动切文本态 → 清空 `msg_et` → 安全 IME 输入 → 输入后重查 `发送` bounds → 点击 → 回读验证与红叹号检测 → 记入 `sent.jsonl`；支持 `--dry-run`。
   - `dm voice`：切「按住 说话」态 → `touch.down` 预热 500ms → `audio.play()` → 尾留 400ms → `touch.up`（`--dry-run` 上滑取消）；支持 `--transcript` 记录。
 
-### [ ] M2-4 `dm.py` 表情与图片发送：`dm sticker`、`dm image`
+### [x] M2-4 `dm.py` 表情与图片发送：`dm sticker`、`dm image`
 - **交付要求**：
   - `dm sticker [--dry-run]`：切文本态 → 表情收藏 Tab → 自动跳过 `+` 管理格 → 点选发送。
   - `dm image [--dry-run]`：`adb push` 校验字节数 → `touch` 刷新 mtime → 广播扫描并轮询 `content query` 入库 → 相册选首图发送 → 清理远端临时文件。
 
-### [ ] M2-5 M2 集成验收与子 Agent 审查
+### [x] M2-5 M2 集成验收与子 Agent 审查
 - **验收**：Mock Device 全流程状态机离线测试 + 真机只读/`--dry-run` 验收 + **独立子 Agent 审查 M2**。
 
 ---

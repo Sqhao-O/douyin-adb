@@ -153,6 +153,7 @@ def _build_node(elem: ET.Element, parent: UiNode | None = None) -> UiNode:
         selected=_as_bool(elem.attrib.get("selected")),
         visible_to_user=_as_bool(elem.attrib.get("visible-to-user"), default=True),
         bounds=parse_bounds(elem.attrib.get("bounds")),
+        hint=elem.attrib.get("hint", ""),
         parent=parent,
     )
     for child_el in elem:
@@ -650,22 +651,31 @@ def verify_chat_title(
     return (actual == expected, actual)
 
 
+def is_timestamp_text(value: str) -> bool:
+    """Return True if `value` matches a Douyin chat/list timestamp string."""
+    return bool(_TIMESTAMP_RE.match(value.strip()))
+
+
 def _find_chat_input_top(fg_root: UiNode, screen_size: tuple[int, int], profile: SelectorProfile) -> int:
     _, height = screen_size
     visible = list(iter_visible_nodes(fg_root))
-    ys = [
-        node.bounds.y1
-        for key in (
-            "chat_room.text_input",
-            "chat_room.voice_hold_btn",
-            "chat_room.emoji_btn",
-            "chat_room.more_panel_btn",
-            "chat_room.switch_to_text_btn",
-            "chat_room.switch_to_voice_btn",
-        )
-        if (node := profile.find_first(visible, key, screen_size)) is not None
-    ]
-    return min(ys) if ys else int(0.88 * height)
+    # Prefer primary input controls (msg_et / microphone_btn_new); fall back to bottom-most bar controls
+    # so a chat bubble with desc="表情" above the bar cannot truncate parse_chat_messages().
+    for key in ("chat_room.text_input", "chat_room.voice_hold_btn"):
+        hits = profile.find_all(visible, key, screen_size)
+        if hits:
+            return max(hits, key=lambda n: n.bounds.y1).bounds.y1
+    bar_ys: list[int] = []
+    for key in (
+        "chat_room.emoji_btn",
+        "chat_room.more_panel_btn",
+        "chat_room.switch_to_text_btn",
+        "chat_room.switch_to_voice_btn",
+    ):
+        hits = profile.find_all(visible, key, screen_size)
+        if hits:
+            bar_ys.append(max(hits, key=lambda n: n.bounds.y1).bounds.y1)
+    return min(bar_ys) if bar_ys else int(0.88 * height)
 
 
 def parse_chat_messages(

@@ -87,6 +87,7 @@ class UiNode:
     selected: bool
     visible_to_user: bool
     bounds: Bounds
+    hint: str = ""
     children: list[UiNode] = field(default_factory=list)
     parent: UiNode | None = field(default=None, repr=False, compare=False)
 
