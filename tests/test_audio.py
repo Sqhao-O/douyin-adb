@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import io
+import json
+import os
+import shutil
+import stat
 import subprocess
 import tempfile
+import threading
 import unittest
 import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -241,6 +248,165 @@ class AudioHookExecutionTests(unittest.TestCase):
             synthesize_speech("-5度好冷", out_wav, cfg, runner=_tts_run)
             self.assertIn("-5度好冷", seen[0][0])
 
+
+
+def _make_wav_bytes(duration_s: float = 0.5, sample_rate: int = 16000) -> bytes:
+    buf = io.BytesIO()
+    frames = int(duration_s * sample_rate)
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * frames)
+    return buf.getvalue()
+
+
+class TtsHttpBridgeTests(unittest.TestCase):
+    BRIDGE_SCRIPT = Path(__file__).resolve().parents[1] / "contrib" / "tts_http_bridge.sh"
+
+    def _run_with_mock_server(self, handler_cls: type[BaseHTTPRequestHandler]):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread
+
+    def test_http_bridge_success_auth_ensure_and_special_text(self) -> None:
+        if not shutil.which("bash") or not shutil.which("curl"):
+            self.skipTest("bash and curl required for contrib/tts_http_bridge.sh test")
+
+        captured: list[dict[str, Any]] = []
+        wav_payload = _make_wav_bytes(0.6)
+
+        class _Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                captured.append(
+                    {
+                        "path": self.path,
+                        "auth": self.headers.get("Authorization"),
+                        "body": json.loads(raw.decode("utf-8")),
+                    }
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(wav_payload)))
+                self.end_headers()
+                self.wfile.write(wav_payload)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+        server, thread = self._run_with_mock_server(_Handler)
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/synthesize"
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                marker = td_path / "ensure.marker"
+                ensure_script = td_path / "ensure.sh"
+                ensure_script.write_text(
+                    f"#!/usr/bin/env bash\necho \"woke $1\"\necho \"$1\" > \"{marker}\"\n",
+                    encoding="utf-8",
+                )
+                ensure_script.chmod(ensure_script.stat().st_mode | stat.S_IXUSR)
+
+                out_wav = td_path / "nested" / "reply.wav"
+                env = dict(os.environ)
+                env.update(
+                    {
+                        "TTS_HTTP_URL": url,
+                        "TTS_ENSURE_CMD": f"{ensure_script} wake",
+                        "TTS_API_TOKEN": "secret-test-token",
+                    }
+                )
+                tricky_text = '-5度好冷\n"你好" {file}'
+                proc = subprocess.run(
+                    [str(self.BRIDGE_SCRIPT), tricky_text, str(out_wav), "preset_a:zh"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=env,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout, "")
+                self.assertEqual(marker.read_text(encoding="utf-8").strip(), "wake")
+                self.assertTrue(out_wav.is_file())
+                self.assertAlmostEqual(validate_voice_audio(out_wav), 0.6, places=1)
+                self.assertEqual(len(captured), 1)
+                self.assertEqual(captured[0]["path"], "/synthesize")
+                self.assertEqual(captured[0]["auth"], "Bearer secret-test-token")
+                self.assertEqual(
+                    captured[0]["body"],
+                    {"text": tricky_text, "voice": "preset_a:zh"},
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_http_bridge_rejects_http_error_and_empty_body_without_clobbering(self) -> None:
+        if not shutil.which("bash") or not shutil.which("curl"):
+            self.skipTest("bash and curl required for contrib/tts_http_bridge.sh test")
+
+        class _ErrorHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                if self.path == "/empty":
+                    self.send_response(200)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                body = json.dumps({"detail": "text exceeds limit"}).encode("utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+        server, thread = self._run_with_mock_server(_ErrorHandler)
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                existing = td_path / "existing.wav"
+                existing.write_bytes(b"keep-me")
+                env = dict(os.environ)
+                env["TTS_HTTP_URL"] = f"http://127.0.0.1:{server.server_port}/synthesize"
+                proc = subprocess.run(
+                    [str(self.BRIDGE_SCRIPT), "hello", str(existing)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=env,
+                    timeout=15,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("HTTP 400", proc.stderr)
+                self.assertIn("text exceeds limit", proc.stderr)
+                self.assertEqual(existing.read_bytes(), b"keep-me")
+
+                missing = td_path / "empty_out.wav"
+                env["TTS_HTTP_URL"] = f"http://127.0.0.1:{server.server_port}/empty"
+                proc_empty = subprocess.run(
+                    [str(self.BRIDGE_SCRIPT), "hello", str(missing)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=env,
+                    timeout=15,
+                )
+                self.assertNotEqual(proc_empty.returncode, 0)
+                self.assertIn("empty", proc_empty.stderr.lower())
+                self.assertFalse(missing.exists())
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
 
 if __name__ == "__main__":
     unittest.main()

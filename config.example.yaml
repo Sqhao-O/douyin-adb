@@ -32,8 +32,9 @@ audio:
   asr_cmd: null
   # Optional TTS hook used by `dm voice --text "..." [--voice preset]` (must write audio to `{file}`).
   tts_cmd: null
-  # Example tts_cmd:
+  # Example tts_cmd (local CLI or HTTP TTS bridge):
   # tts_cmd: ["/path/to/douyin-adb/contrib/tts_cli_example.sh", "{text}", "{file}", "{voice}"]
+  # tts_cmd: ["/path/to/douyin-adb/contrib/tts_http_bridge.sh", "{text}", "{file}", "{voice}"]
   tts_timeout_s: 120
   tts_ext: ".wav"
   # Warmup / tail hold margins in milliseconds around voice playback.
