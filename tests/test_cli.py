@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import stat
 import tempfile
 import unittest
 import warnings
@@ -227,6 +228,75 @@ class CliAndDoctorTests(unittest.TestCase):
             self.assertEqual(code3, 2)
             self.assertEqual(payload3["code"], "INVALID_ARGS")
 
+
+    def test_doctor_reports_tts_cmd_executable_status_without_executing(self) -> None:
+        drv = FakeU2Driver()
+        xml = (FIXTURES / "messages_list.xml").read_text(encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+
+            # 1. Default config (tts_cmd=null): configured=False, executable=None, no warning
+            drv.xml_queue = [xml]
+            code0, payload0, _ = self._invoke(
+                ["doctor", "--no-ime-test"],
+                drv,
+                runtime_dir=td_path,
+            )
+            self.assertEqual(code0, 0)
+            audio0 = payload0["data"]["audio"]
+            self.assertFalse(audio0["tts_cmd_configured"])
+            self.assertIsNone(audio0["tts_cmd_executable"])
+            self.assertIsNone(audio0["tts_cmd_path"])
+            self.assertFalse(any("tts_cmd" in w for w in payload0["data"]["warnings"]))
+
+            # 2. Valid executable script: executable=True, MUST NOT be executed by doctor
+            marker = td_path / "should_not_exist.txt"
+            ok_script = td_path / "my_tts.sh"
+            ok_script.write_text(
+                f"#!/usr/bin/env bash\ntouch \"{marker}\"\n",
+                encoding="utf-8",
+            )
+            ok_script.chmod(ok_script.stat().st_mode | stat.S_IXUSR)
+            cfg_ok = td_path / "ok.yaml"
+            cfg_ok.write_text(
+                f'audio:\n  tts_cmd: ["{ok_script}", "{{text}}", "{{file}}", "{{voice}}"]\n',
+                encoding="utf-8",
+            )
+            drv.xml_queue = [xml]
+            code1, payload1, _ = self._invoke(
+                ["--config", str(cfg_ok), "doctor", "--no-ime-test"],
+                drv,
+                runtime_dir=td_path,
+            )
+            self.assertEqual(code1, 0)
+            audio1 = payload1["data"]["audio"]
+            self.assertTrue(audio1["tts_cmd_configured"])
+            self.assertTrue(audio1["tts_cmd_executable"])
+            self.assertEqual(audio1["tts_cmd_path"], str(ok_script.resolve()))
+            self.assertFalse(marker.exists())
+            self.assertFalse(any("tts_cmd" in w for w in payload1["data"]["warnings"]))
+
+            # 3. Non-executable or missing script: executable=False + warning emitted
+            non_exec = td_path / "not_exec.sh"
+            non_exec.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+            non_exec.chmod(0o644)
+            cfg_bad = td_path / "bad.yaml"
+            cfg_bad.write_text(
+                f'audio:\n  tts_cmd: ["{non_exec}", "{{text}}", "{{file}}"]\n',
+                encoding="utf-8",
+            )
+            drv.xml_queue = [xml]
+            code2, payload2, _ = self._invoke(
+                ["--config", str(cfg_bad), "doctor", "--no-ime-test"],
+                drv,
+                runtime_dir=td_path,
+            )
+            self.assertEqual(code2, 0)
+            audio2 = payload2["data"]["audio"]
+            self.assertTrue(audio2["tts_cmd_configured"])
+            self.assertFalse(audio2["tts_cmd_executable"])
+            self.assertTrue(any("tts_cmd" in w for w in payload2["data"]["warnings"]))
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@
 | --- | --- | --- |
 | `play_pulseaudio.sh` | Play audio to a specific PulseAudio / PipeWire sink (`USB_SINK` env var) | `play_cmd: ["/path/to/douyin-adb/contrib/play_pulseaudio.sh", "{file}"]` |
 | `tts_cli_example.sh` | Generic `tts_cmd` wrapper for `dm voice --text` (replace backend with your local TTS) | `tts_cmd: ["/path/to/douyin-adb/contrib/tts_cli_example.sh", "{text}", "{file}", "{voice}"]` |
+| `tts_http_bridge.sh` | Generic HTTP POST JSON `tts_cmd` bridge (`TTS_HTTP_URL`, optional `TTS_ENSURE_CMD`, `TTS_DEFAULT_VOICE`, `TTS_API_TOKEN`) | `tts_cmd: ["/path/to/douyin-adb/contrib/tts_http_bridge.sh", "{text}", "{file}", "{voice}"]` |
 | `record_alsa.sh` | Record 16 kHz mono WAV via `arecord` (`ALSA_CAPTURE_DEV` env var) | `record_cmd: ["/path/to/douyin-adb/contrib/record_alsa.sh", "{duration}", "{file}"]` |
 | `asr_whisper_example.py` | Minimal `asr_cmd` wrapper printing clean transcript to `stdout` (`WHISPER_BIN` / `WHISPER_MODEL`) | `asr_cmd: ["python3", "/path/to/douyin-adb/contrib/asr_whisper_example.py", "{file}", "/path/to/ggml-base.bin"]` |
 

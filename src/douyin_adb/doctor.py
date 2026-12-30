@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -66,6 +68,39 @@ def _check_ime(device: Any) -> dict[str, Any]:
         "adb_keyboard_active_during_test": switched,
         "restored": restored,
         "error": enable_err,
+    }
+
+
+def _check_tts_cmd(tts_cmd: list[str] | None) -> dict[str, Any]:
+    """Read-only check of configured audio.tts_cmd executable (no subprocess or network I/O)."""
+    if not tts_cmd:
+        return {
+            "tts_cmd_configured": False,
+            "tts_cmd_executable": None,
+            "tts_cmd_path": None,
+        }
+    exe = str(tts_cmd[0]).strip()
+    if not exe:
+        return {
+            "tts_cmd_configured": True,
+            "tts_cmd_executable": False,
+            "tts_cmd_path": None,
+        }
+    has_sep = os.sep in exe or (os.altsep is not None and os.altsep in exe)
+    if has_sep or exe.startswith("~"):
+        path = Path(exe).expanduser()
+        is_exec = path.is_file() and os.access(path, os.X_OK)
+        resolved = str(path.resolve()) if is_exec else str(path)
+        return {
+            "tts_cmd_configured": True,
+            "tts_cmd_executable": is_exec,
+            "tts_cmd_path": resolved,
+        }
+    found = shutil.which(exe)
+    return {
+        "tts_cmd_configured": True,
+        "tts_cmd_executable": found is not None,
+        "tts_cmd_path": found,
     }
 
 
@@ -161,7 +196,11 @@ def run_doctor(
         if not ime_report["ok"]:
             warnings_list.append("AdbKeyboard switch/restore check failed")
 
-        audio = device.audio_route_info()
+        audio = {**device.audio_route_info(), **_check_tts_cmd(config.audio.tts_cmd)}
+        if audio["tts_cmd_configured"] and not audio["tts_cmd_executable"]:
+            warnings_list.append(
+                f"audio.tts_cmd executable not found or not executable: {config.audio.tts_cmd[0]}"
+            )
         if audio.get("wired_headphone"):
             warnings_list.append(
                 "Detected wired_headphone without mic; use a CTIA TRRS mic-impedance attenuator cable for wired_headset"
