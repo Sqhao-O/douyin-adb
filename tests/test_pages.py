@@ -88,7 +88,15 @@ class FakeU2Driver:
         self.wake_sets_screen_on = True
         self.swipe_unlocks = False
         self.shell_cmds: list[list[str]] = []
-        self.battery_output = "Current Battery Service state:\n  level: 72\n  temperature: 345\n  status: 2\n  USB powered: true\n"
+        self.battery_output = (
+            "Current Battery Service state:\n"
+            "  Max charging voltage: 5000000\n"
+            "  level: 72\n"
+            "  voltage: 3980\n"
+            "  temperature: 345\n"
+            "  status: 2\n"
+            "  USB powered: true\n"
+        )
         self.audio_output = (
             "- STREAM_MUSIC:\n"
             "   Muted: false\n"
@@ -263,7 +271,20 @@ class DeviceWrapperTests(unittest.TestCase):
         bat = dev.battery_info()
         self.assertEqual(bat["level"], 72)
         self.assertAlmostEqual(bat["temperature_c"], 34.5)
+        self.assertEqual(bat["voltage_mv"], 3980)
         self.assertTrue(bat["plugged"])
+
+        # Microvolt reporting (>= 100000) rounds to mV; 0/negative/missing/Max-only returns None
+        drv.battery_output = "  level: 80\n  voltage: 4120900\n  temperature: 300\n"
+        self.assertEqual(dev.battery_info()["voltage_mv"], 4121)
+        for no_volt in (
+            "  level: 80\n  temperature: 300\n",
+            "  Max charging voltage: 5000000\n  level: 80\n  temperature: 300\n",
+            "  level: 80\n  voltage: 0\n  temperature: 300\n",
+            "  level: 80\n  voltage: -1\n  temperature: 300\n",
+        ):
+            drv.battery_output = no_volt
+            self.assertIsNone(dev.battery_info()["voltage_mv"])
 
         audio = dev.audio_route_info()
         self.assertTrue(audio["wired_headset"])

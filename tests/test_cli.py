@@ -30,11 +30,17 @@ class CliAndDoctorTests(unittest.TestCase):
     ) -> tuple[int, dict, str]:
         stdout = io.StringIO()
         stderr = io.StringIO()
+        merged_env = dict(env) if env is not None else {}
+        if "--config" not in argv and "DOUYIN_ADB_CONFIG" not in merged_env:
+            empty_cfg = runtime_dir / "_test_empty_config.yaml"
+            if not empty_cfg.exists():
+                empty_cfg.write_text("{}\n", encoding="utf-8")
+            merged_env["DOUYIN_ADB_CONFIG"] = str(empty_cfg)
         code = run_cli(
             argv,
             stdout=stdout,
             stderr=stderr,
-            env=env if env is not None else {},
+            env=merged_env,
             runtime_dir=runtime_dir,
             serial_resolver=lambda s: s or "mock-serial-01",
             device_factory=lambda s: AndroidDevice(serial=s, driver=drv),
@@ -297,6 +303,79 @@ class CliAndDoctorTests(unittest.TestCase):
             self.assertTrue(audio2["tts_cmd_configured"])
             self.assertFalse(audio2["tts_cmd_executable"])
             self.assertTrue(any("tts_cmd" in w for w in payload2["data"]["warnings"]))
+
+    def test_doctor_reports_record_asr_cmd_checks_and_high_voltage_battery_warning(self) -> None:
+        drv = FakeU2Driver()
+        xml = (FIXTURES / "messages_list.xml").read_text(encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            marker = td_path / "hook_must_not_run.txt"
+            rec_ok = td_path / "rec.sh"
+            rec_ok.write_text(f"#!/usr/bin/env bash\ntouch \"{marker}\"\n", encoding="utf-8")
+            rec_ok.chmod(rec_ok.stat().st_mode | stat.S_IXUSR)
+            asr_bad = td_path / "asr_nonexec.sh"
+            asr_bad.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+            asr_bad.chmod(0o644)
+
+            cfg = td_path / "hooks.yaml"
+            cfg.write_text(
+                f'audio:\n'
+                f'  play_cmd: ["{rec_ok}", "{{file}}"]\n'
+                f'  record_cmd: ["{rec_ok}", "{{duration}}", "{{file}}"]\n'
+                f'  asr_cmd: ["{asr_bad}", "{{file}}"]\n',
+                encoding="utf-8",
+            )
+
+            # High voltage while near full and plugged -> non-blocking warning (healthy stays True)
+            drv.xml_queue = [xml]
+            drv.battery_output = (
+                "Current Battery Service state:\n"
+                "  Max charging voltage: 5000000\n"
+                "  USB powered: true\n"
+                "  level: 100\n"
+                "  voltage: 4353\n"
+                "  temperature: 310\n"
+                "  status: 5\n"
+            )
+            code, payload, _ = self._invoke(
+                ["--config", str(cfg), "doctor", "--no-ime-test"],
+                drv,
+                runtime_dir=td_path,
+            )
+            self.assertEqual(code, 0)
+            data = payload["data"]
+            self.assertTrue(data["healthy"])
+            self.assertFalse(marker.exists())
+            self.assertEqual(data["battery"]["voltage_mv"], 4353)
+            self.assertTrue(any("4353 mV" in w for w in data["warnings"]))
+            self.assertTrue(data["audio"]["play_cmd_configured"])
+            self.assertTrue(data["audio"]["play_cmd_executable"])
+            self.assertTrue(data["audio"]["record_cmd_configured"])
+            self.assertTrue(data["audio"]["record_cmd_executable"])
+            self.assertTrue(data["audio"]["asr_cmd_configured"])
+            self.assertFalse(data["audio"]["asr_cmd_executable"])
+            self.assertTrue(any("asr_cmd" in w for w in data["warnings"]))
+            self.assertFalse(any("play_cmd" in w for w in data["warnings"]))
+            self.assertFalse(any("record_cmd" in w for w in data["warnings"]))
+
+            # Independent guard clauses: unplugged, level < 95, or voltage < 4300 MUST NOT warn
+            empty_cfg = td_path / "empty.yaml"
+            empty_cfg.write_text("{}\n", encoding="utf-8")
+            for batt_case in (
+                "  USB powered: false\n  level: 100\n  voltage: 4353\n  temperature: 310\n",
+                "  USB powered: true\n  level: 90\n  voltage: 4353\n  temperature: 310\n",
+                "  USB powered: true\n  level: 100\n  voltage: 4250\n  temperature: 310\n",
+            ):
+                drv.xml_queue = [xml]
+                drv.battery_output = batt_case
+                code2, payload2, _ = self._invoke(
+                    ["--config", str(empty_cfg), "doctor", "--no-ime-test"],
+                    drv,
+                    runtime_dir=td_path,
+                )
+                self.assertEqual(code2, 0)
+                self.assertFalse(any("high voltage" in w.lower() for w in payload2["data"]["warnings"]))
 
 if __name__ == "__main__":
     unittest.main()

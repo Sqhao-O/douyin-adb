@@ -408,5 +408,211 @@ class TtsHttpBridgeTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+
+class AsrHttpBridgeTests(unittest.TestCase):
+    BRIDGE_SCRIPT = Path(__file__).resolve().parents[1] / "contrib" / "asr_http_bridge.sh"
+
+    def _run_with_mock_server(self, handler_cls: type[BaseHTTPRequestHandler]):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread
+
+    def test_asr_http_bridge_json_and_raw_modes_with_auth_and_ensure(self) -> None:
+        if not shutil.which("bash") or not shutil.which("curl"):
+            self.skipTest("bash and curl required for contrib/asr_http_bridge.sh test")
+
+        captured: list[dict[str, Any]] = []
+
+        class _Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                ctype = self.headers.get("Content-Type", "")
+                captured.append(
+                    {
+                        "path": self.path,
+                        "auth": self.headers.get("Authorization"),
+                        "ctype": ctype,
+                        "raw": raw,
+                    }
+                )
+                if "application/json" in ctype:
+                    resp = {"ok": True, "text": "  你好，明天见。 \n"}
+                else:
+                    resp = {"text": "raw audio transcript"}
+                body = json.dumps(resp, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+        server, thread = self._run_with_mock_server(_Handler)
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/transcribe"
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                wav = td_path / "voice clip.wav"
+                _write_wav(wav, 0.4)
+                marker = td_path / "ensure.marker"
+                ensure_script = td_path / "ensure.sh"
+                ensure_script.write_text(
+                    f"#!/usr/bin/env bash\necho \"woke $1\"\necho \"$1\" > \"{marker}\"\n",
+                    encoding="utf-8",
+                )
+                ensure_script.chmod(ensure_script.stat().st_mode | stat.S_IXUSR)
+
+                tmp_sub = td_path / "tmpdir"
+                tmp_sub.mkdir()
+                base_env = {k: v for k, v in os.environ.items() if not k.startswith("ASR_")}
+                base_env["TMPDIR"] = str(tmp_sub)
+
+                # 1. Default JSON mode
+                env = dict(base_env)
+                env.update(
+                    {
+                        "ASR_HTTP_URL": url,
+                        "ASR_ENSURE_CMD": f"{ensure_script} ensure",
+                        "ASR_API_TOKEN": "asr-secret-token",
+                    }
+                )
+                proc = subprocess.run(
+                    [str(self.BRIDGE_SCRIPT), str(wav)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=env,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout, "你好，明天见。\n")
+                self.assertEqual(marker.read_text(encoding="utf-8").strip(), "ensure")
+                self.assertEqual(captured[0]["auth"], "Bearer asr-secret-token")
+                self.assertEqual(
+                    json.loads(captured[0]["raw"].decode("utf-8")),
+                    {"file": str(wav.resolve())},
+                )
+
+                # 2. Raw audio bytes mode (no auth, no ensure)
+                env_raw = dict(base_env)
+                env_raw.update({"ASR_HTTP_URL": url, "ASR_MODE": "raw"})
+                proc_raw = subprocess.run(
+                    [str(self.BRIDGE_SCRIPT), str(wav)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=env_raw,
+                    timeout=15,
+                )
+                self.assertEqual(proc_raw.returncode, 0, proc_raw.stderr)
+                self.assertEqual(proc_raw.stdout, "raw audio transcript\n")
+                self.assertIsNone(captured[1]["auth"])
+                self.assertEqual(captured[1]["ctype"], "application/octet-stream")
+                self.assertEqual(captured[1]["raw"], wav.read_bytes())
+
+                # No leaked temporary files left behind in TMPDIR
+                self.assertEqual(list(tmp_sub.iterdir()), [])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_asr_http_bridge_rejects_errors_and_invalid_responses(self) -> None:
+        if not shutil.which("bash") or not shutil.which("curl"):
+            self.skipTest("bash and curl required for contrib/asr_http_bridge.sh test")
+
+        class _ErrHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                if self.path == "/http500":
+                    body = b'{"ok":false,"error":"backend crash"}'
+                    self.send_response(500)
+                elif self.path == "/ok_false":
+                    body = b'{"ok":false,"detail":"bad audio"}'
+                    self.send_response(200)
+                elif self.path == "/bad_json":
+                    body = b"not-json"
+                    self.send_response(200)
+                elif self.path == "/empty":
+                    body = b""
+                    self.send_response(200)
+                elif self.path == "/list_root":
+                    body = b'["nope"]'
+                    self.send_response(200)
+                else:
+                    body = b'{"ok":true,"text":123}'
+                    self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+        server, thread = self._run_with_mock_server(_ErrHandler)
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                wav = td_path / "clip.wav"
+                _write_wav(wav, 0.3)
+                empty_wav = td_path / "empty.wav"
+                empty_wav.write_bytes(b"")
+                base_env = {k: v for k, v in os.environ.items() if not k.startswith("ASR_")}
+
+                for route, expected in (
+                    ("/http500", "HTTP 500"),
+                    ("/ok_false", "bad audio"),
+                    ("/bad_json", "invalid JSON"),
+                    ("/empty", "invalid JSON"),
+                    ("/list_root", "must be an object"),
+                    ("/non_string_text", "missing string 'text'"),
+                ):
+                    env = dict(base_env)
+                    env["ASR_HTTP_URL"] = f"http://127.0.0.1:{server.server_port}{route}"
+                    proc = subprocess.run(
+                        [str(self.BRIDGE_SCRIPT), str(wav)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        env=env,
+                        timeout=15,
+                    )
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertEqual(proc.stdout, "")
+                    self.assertIn(expected, proc.stderr)
+
+                # Local argument / env validation (missing/empty file, bad URL, bad mode)
+                for args, extra_env, expected in (
+                    ([str(td_path / "missing.wav")], {}, "not found or empty"),
+                    ([str(empty_wav)], {}, "not found or empty"),
+                    ([str(wav)], {"ASR_HTTP_URL": "file:///etc/passwd"}, "Invalid ASR_HTTP_URL"),
+                    ([str(wav)], {"ASR_HTTP_URL": "--bad-flag"}, "Invalid ASR_HTTP_URL"),
+                    ([str(wav)], {"ASR_MODE": "multipart"}, "Invalid ASR_MODE"),
+                ):
+                    env = dict(base_env)
+                    env.update(extra_env)
+                    proc = subprocess.run(
+                        [str(self.BRIDGE_SCRIPT), *args],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        env=env,
+                        timeout=15,
+                    )
+                    self.assertEqual(proc.returncode, 2)
+                    self.assertEqual(proc.stdout, "")
+                    self.assertIn(expected, proc.stderr)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
 if __name__ == "__main__":
     unittest.main()

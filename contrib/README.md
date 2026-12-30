@@ -16,6 +16,7 @@
 | `tts_http_bridge.sh` | Generic HTTP POST JSON `tts_cmd` bridge (`TTS_HTTP_URL`, optional `TTS_ENSURE_CMD`, `TTS_DEFAULT_VOICE`, `TTS_API_TOKEN`) | `tts_cmd: ["/path/to/douyin-adb/contrib/tts_http_bridge.sh", "{text}", "{file}", "{voice}"]` |
 | `record_alsa.sh` | Record 16 kHz mono WAV via `arecord` (`ALSA_CAPTURE_DEV` env var) | `record_cmd: ["/path/to/douyin-adb/contrib/record_alsa.sh", "{duration}", "{file}"]` |
 | `asr_whisper_example.py` | Minimal `asr_cmd` wrapper printing clean transcript to `stdout` (`WHISPER_BIN` / `WHISPER_MODEL`) | `asr_cmd: ["python3", "/path/to/douyin-adb/contrib/asr_whisper_example.py", "{file}", "/path/to/ggml-base.bin"]` |
+| `asr_http_bridge.sh` | Generic HTTP POST `asr_cmd` bridge (`ASR_HTTP_URL`, `ASR_MODE=json\|raw`, optional `ASR_ENSURE_CMD`, `ASR_API_TOKEN`) | `asr_cmd: ["/path/to/douyin-adb/contrib/asr_http_bridge.sh", "{file}"]` |
 
 > **Notes**:
 > - **Path resolution**: `audio.*_cmd` entries are executed relative to the caller's current working directory (not `config.yaml`'s directory), so prefer absolute paths—especially when launched from an MCP client.

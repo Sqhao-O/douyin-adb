@@ -30,6 +30,8 @@ audio:
   # Example record_cmd:
   # record_cmd: ["arecord", "-D", "default", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", "{duration}", "{file}"]
   asr_cmd: null
+  # Example asr_cmd (local CLI or HTTP ASR bridge):
+  # asr_cmd: ["/path/to/douyin-adb/contrib/asr_http_bridge.sh", "{file}"]
   # Optional TTS hook used by `dm voice --text "..." [--voice preset]` (must write audio to `{file}`).
   tts_cmd: null
   # Example tts_cmd (local CLI or HTTP TTS bridge):

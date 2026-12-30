@@ -565,6 +565,12 @@ class AndroidDevice:
         level_m = re.search(r"^\s*level:\s*(\d+)", out, re.MULTILINE)
         temp_m = re.search(r"^\s*temperature:\s*(-?\d+)", out, re.MULTILINE)
         status_m = re.search(r"^\s*status:\s*(\d+)", out, re.MULTILINE)
+        volt_m = re.search(r"^\s*voltage:\s*(\d+)(?:\s|$)", out, re.MULTILINE)
+        voltage_mv: int | None = None
+        if volt_m:
+            raw_v = int(volt_m.group(1))
+            if raw_v > 0:
+                voltage_mv = round(raw_v / 1000) if raw_v >= 100_000 else raw_v
         plugged = any(
             re.search(rf"^\s*{src} powered:\s*true", out, re.MULTILINE | re.IGNORECASE)
             for src in ("AC", "USB", "Wireless")
@@ -572,6 +578,7 @@ class AndroidDevice:
         return {
             "level": int(level_m.group(1)) if level_m else None,
             "temperature_c": round(int(temp_m.group(1)) / 10.0, 1) if temp_m else None,
+            "voltage_mv": voltage_mv,
             "status": int(status_m.group(1)) if status_m else None,
             "plugged": plugged,
         }

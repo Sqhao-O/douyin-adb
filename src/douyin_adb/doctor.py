@@ -71,36 +71,36 @@ def _check_ime(device: Any) -> dict[str, Any]:
     }
 
 
-def _check_tts_cmd(tts_cmd: list[str] | None) -> dict[str, Any]:
-    """Read-only check of configured audio.tts_cmd executable (no subprocess or network I/O)."""
-    if not tts_cmd:
+def _check_hook_cmd(prefix: str, cmd: list[str] | None) -> dict[str, Any]:
+    """Read-only check of a configured audio.*_cmd executable (no subprocess or network I/O)."""
+    if not cmd:
         return {
-            "tts_cmd_configured": False,
-            "tts_cmd_executable": None,
-            "tts_cmd_path": None,
+            f"{prefix}_configured": False,
+            f"{prefix}_executable": None,
+            f"{prefix}_path": None,
         }
-    exe = str(tts_cmd[0]).strip()
+    exe = str(cmd[0]).strip()
     if not exe:
         return {
-            "tts_cmd_configured": True,
-            "tts_cmd_executable": False,
-            "tts_cmd_path": None,
+            f"{prefix}_configured": True,
+            f"{prefix}_executable": False,
+            f"{prefix}_path": None,
         }
     has_sep = os.sep in exe or (os.altsep is not None and os.altsep in exe)
-    if has_sep or exe.startswith("~"):
-        path = Path(exe).expanduser()
+    if has_sep:
+        path = Path(exe)
         is_exec = path.is_file() and os.access(path, os.X_OK)
         resolved = str(path.resolve()) if is_exec else str(path)
         return {
-            "tts_cmd_configured": True,
-            "tts_cmd_executable": is_exec,
-            "tts_cmd_path": resolved,
+            f"{prefix}_configured": True,
+            f"{prefix}_executable": is_exec,
+            f"{prefix}_path": resolved,
         }
     found = shutil.which(exe)
     return {
-        "tts_cmd_configured": True,
-        "tts_cmd_executable": found is not None,
-        "tts_cmd_path": found,
+        f"{prefix}_configured": True,
+        f"{prefix}_executable": found is not None,
+        f"{prefix}_path": found,
     }
 
 
@@ -196,11 +196,23 @@ def run_doctor(
         if not ime_report["ok"]:
             warnings_list.append("AdbKeyboard switch/restore check failed")
 
-        audio = {**device.audio_route_info(), **_check_tts_cmd(config.audio.tts_cmd)}
-        if audio["tts_cmd_configured"] and not audio["tts_cmd_executable"]:
-            warnings_list.append(
-                f"audio.tts_cmd executable not found or not executable: {config.audio.tts_cmd[0]}"
-            )
+        audio = {
+            **device.audio_route_info(),
+            **_check_hook_cmd("play_cmd", config.audio.play_cmd),
+            **_check_hook_cmd("tts_cmd", config.audio.tts_cmd),
+            **_check_hook_cmd("record_cmd", config.audio.record_cmd),
+            **_check_hook_cmd("asr_cmd", config.audio.asr_cmd),
+        }
+        for hook_name, hook_cmd in (
+            ("play_cmd", config.audio.play_cmd),
+            ("tts_cmd", config.audio.tts_cmd),
+            ("record_cmd", config.audio.record_cmd),
+            ("asr_cmd", config.audio.asr_cmd),
+        ):
+            if audio[f"{hook_name}_configured"] and not audio[f"{hook_name}_executable"]:
+                warnings_list.append(
+                    f"audio.{hook_name} executable not found or not executable: {hook_cmd[0] if hook_cmd else ''}"
+                )
         if audio.get("wired_headphone"):
             warnings_list.append(
                 "Detected wired_headphone without mic; use a CTIA TRRS mic-impedance attenuator cable for wired_headset"
@@ -215,6 +227,19 @@ def run_doctor(
         if temp_c is not None and temp_c > config.device.max_battery_temp_c:
             warnings_list.append(
                 f"Battery temperature {temp_c}°C exceeds threshold {config.device.max_battery_temp_c}°C"
+            )
+        level = battery.get("level")
+        voltage_mv = battery.get("voltage_mv")
+        if (
+            battery.get("plugged")
+            and level is not None
+            and level >= 95
+            and voltage_mv is not None
+            and voltage_mv >= 4300
+        ):
+            warnings_list.append(
+                f"Battery is near full at high voltage ({level}%, {voltage_mv} mV while plugged); "
+                "consider capping charge to 50-80% (smart plug or charge controller) for 24/7 use"
             )
 
         healthy = (
